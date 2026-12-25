@@ -1,0 +1,38 @@
+# Machine-readable eval registry. Agents may not edit this file (AGENTS.md, rule 3).
+# kind: runnable = run_evals.py | test = automated test the agents write | human = a named person decides
+# release: R1 KAMA demo | R2 DBE pilot | R3 production and second lender
+evals:
+  - {id: E-DATA-01, kind: runnable, release: R1, covers: [ING-02, ING-03], gates: [{metric: defect_counts_wrong, max: 0}]}
+  - {id: E-LEAK-01, kind: runnable, release: R1, covers: [RSK-03, RSK-07], gates: [{metric: future_leak_rows, max: 0}]}
+  - {id: E-COV-01, kind: runnable, release: R1, covers: [RSK-01, RSK-05], gates: [{metric: coverage, min: 1.0}]}
+  - {id: E-EXP-01, kind: runnable, release: R1, covers: [EXP-01, EXP-02], gates: [{metric: evidence_accuracy, min: 1.0}]}
+  - id: E-MOD-01
+    kind: runnable
+    release: R1
+    covers: [RSK-02, RSK-04, RSK-06]
+    gates:
+      - {metric: precision, min: 0.60, across_seeds: mean}
+      - {metric: recall_before_miss, min: 0.45, across_seeds: mean}
+      - {metric: recall_30d_before_miss, min: 0.35, across_seeds: mean}
+      - {metric: median_days_before_miss, min: 30, across_seeds: mean}
+      - {metric: ap_lift_over_rules, min: 0.10, across_seeds: mean}
+  - {id: E-ING-01, kind: test, release: R1, covers: [ING-01, ING-04, ING-05], pass: "Same file twice changes nothing; a new column mapping needs config only; a rejected batch leaves the last good batch in use"}
+  - {id: E-EXP-02, kind: test, release: R1, covers: [EXP-03, EXP-04], pass: "Every reason template renders in English with real values; zero banned phrases (causal, accusatory or certain); snapshot tests pass"}
+  - {id: E-REV-01, kind: test, release: R1, covers: [REV-01, REV-02, REV-03, REV-04], pass: "Browser test: officer signs in, opens the list, opens a loan, records a decision and sees it in history"}
+  - {id: E-REV-02, kind: test, release: R2, covers: [REV-05, REV-06], pass: "Suppressed loan returns on its date or if its score rises by the set amount; the list never exceeds capacity"}
+  - {id: E-RPT-01, kind: test, release: R1, covers: [RPT-01, RPT-02], pass: "Report figures equal run_evals.py on the same data to 3 decimals; numerators and denominators shown"}
+  - {id: E-RPT-02, kind: test, release: R2, covers: [RPT-03], pass: "Export equals the on-screen figures and is written to the audit log"}
+  - {id: E-MLO-01, kind: test, release: R1, covers: [MLO-01, MLO-02], pass: "Same data, code and seed give identical scores; any past score can be reproduced from its run record"}
+  - {id: E-MLO-02, kind: test, release: R2, covers: [MLO-03, MLO-04, MLO-05], pass: "Injected drift raises an alert; an unapproved model cannot become active; rollback takes under 5 minutes"}
+  - {id: E-SEC-01, kind: test, release: R1, covers: [SEC-01, SEC-02], pass: "Every endpoint x role pair matches the permission table; unauthenticated requests get 401"}
+  - {id: E-SEC-02, kind: test, release: R1, covers: [SEC-03, SEC-04], pass: "Full weekly run succeeds with outbound network blocked; source connection rejects INSERT, UPDATE, DELETE and DDL"}
+  - {id: E-SEC-03, kind: test, release: R2, covers: [SEC-05, SEC-06], pass: "Altering or deleting any audit row is detected; no borrower identifier or credential appears in logs"}
+  - {id: E-SEC-04, kind: test, release: R1, covers: [SEC-07], pass: "Zero critical or high findings in dependency, secret, container and static scans"}
+  - {id: E-OPS-01, kind: test, release: R1, covers: [OPS-01, OPS-02], pass: "Clean offline machine to first scored list in under 60 minutes using only the install guide"}
+  - {id: E-OPS-02, kind: test, release: R2, covers: [OPS-03, OPS-04, OPS-05], pass: "Restore drill meets targets; failed job alerts and resumes; 10,000 loans scored in 10 minutes; API p95 under 500 ms with 20 users"}
+  - {id: E-TEN-01, kind: test, release: R3, covers: [TEN-01, TEN-02, TEN-03], pass: "Zero cross-lender reads in an automated attack suite; second lender onboarded with config only"}
+  - {id: E-HUM-01, kind: human, release: R1, owner: DBE credit officers, covers: [EXP-05], pass: "Blind review of 30 past loans: at least 70% of reasons rated actionable, none rated factually wrong"}
+  - {id: E-HUM-02, kind: human, release: R1, owner: DBE credit officers, covers: [REV-07], pass: "2-3 officers complete a weekly list unaided; median review under 5 minutes per loan"}
+  - {id: E-HUM-03, kind: human, release: R2, owner: Fluent Amharic credit professional, covers: [EXP-06], pass: "Every Amharic template approved in writing"}
+  - {id: E-HUM-04, kind: human, release: R2, owner: Ethiopian counsel and DBE compliance, covers: [SEC-08], pass: "Written sign-off on data protection, data location and data-sharing agreement before real data is loaded"}
+  - {id: E-HUM-05, kind: human, release: R2, owner: DBE credit-risk lead, covers: [RPT-04], pass: "DBE back-test and pilot targets signed (EVALS.md section 4)"}

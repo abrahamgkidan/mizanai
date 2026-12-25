@@ -8,7 +8,8 @@ export interface ListItem extends LoanRow {
   rank: number; score: number; main_reason: string; records_set_aside: number; weeks_flagged: number; decision_status: Decision | "none";
 }
 export interface Worklist {
-  as_of: string | null; total_flagged: number; items: ListItem[];
+  as_of: string | null; total_flagged: number; capacity: number; left_off: number; items: ListItem[];
+  hidden: { count: number; items: (LoanRow & { score: number; hidden_until: string })[] };
   insufficient_history: { count: number; items: LoanRow[] };
 }
 export interface Instalment {
@@ -23,9 +24,9 @@ export interface LoanPage {
   loan: LoanRow & {
     borrower_id: string; disbursed_at: string; principal: number; frequency_months: number; instalment_count: number;
   };
-  as_of: string; status: "scored" | "insufficient_history" | "not_eligible"; score: number | null; flagged: boolean;
+  as_of: string; run_id: number; status: "scored" | "insufficient_history" | "not_eligible"; score: number | null; flagged: boolean;
   reasons: { code: string; sentence: string; period: string; evidence: { metric: string; value: number }[] }[];
-  records_set_aside: number; timeline: Instalment[]; score_history: ScorePoint[]; decisions: DecisionEntry[];
+  records_set_aside: number; hidden_until: string | null; timeline: Instalment[]; score_history: ScorePoint[]; decisions: DecisionEntry[];
 }
 export interface Side {
   metrics: Record<string, number | null>; counts: Record<string, { numerator: number; denominator: number }>;

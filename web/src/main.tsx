@@ -9,7 +9,7 @@ import "./style.css";
 
 // What to show. The server decides what is allowed.
 const MENU: { path: string; label: string; roles: Role[]; view: (u: User) => ReactNode }[] = [
-  { path: "/", label: "Weekly list", roles: ["officer", "risk_lead", "auditor"], view: () => <List /> },
+  { path: "/", label: "Weekly list", roles: ["officer", "risk_lead", "auditor"], view: (u) => <List user={u} /> },
   { path: "/results", label: "Results", roles: ["risk_lead", "auditor"], view: () => <Results /> },
   { path: "/models", label: "Models", roles: ["risk_lead", "auditor"], view: (u) => <Models user={u} /> },
   { path: "/imports", label: "Imports", roles: ["admin", "risk_lead", "auditor"], view: (u) => <Imports user={u} /> },

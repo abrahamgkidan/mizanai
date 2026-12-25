@@ -101,3 +101,6 @@ line.grid { display: inline; stroke: #e7ecea; } .axis { stroke: #a9b6b2; } .cros
   main { padding: 20px 16px 48px; } nav { padding: 6px 16px 0; gap: 4px 20px; } .links { order: 3; flex-basis: 100%; } nav a { padding: 10px 0 8px; } .who { margin-left: auto; }
   .split { grid-template-columns: minmax(0, 1fr); gap: 28px; } .filters label { min-width: 0; flex: 1 1 40%; } .filters .count { margin-left: 0; }
 }
+p.limit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; margin: 0 0 18px; }
+form.limit { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 0 0 18px; }
+.notice.calm { background: var(--wash); }

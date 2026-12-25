@@ -194,3 +194,44 @@ def test_source_role_that_can_switch_to_a_writer_is_refused(db_url):
         with e.begin() as c:
             for q in ("DROP TABLE src_t", "DROP ROLE rf_login", "DROP ROLE rf_writer"):
                 c.execute(sa.text(q))
+
+
+@pytest.fixture
+def scored(site):
+    """A flagged loan, and a way to set its score on the runs of three successive weeks."""
+    week = [jobs.run_weekly(site["url"], d) for d in ("2025-03-17", "2025-03-24", DAY)]
+    loan = site["call"]("risk_lead", "GET", "/worklist").json()["items"][0]["loan_id"]
+
+    def score(*values):
+        with db.engine(site["url"]).begin() as c:
+            for run, value in zip(week, values, strict=True):
+                q = "UPDATE loan_score SET score = :s, flagged = true WHERE run_id = :r AND loan_id = :l"
+                assert c.execute(sa.text(q), {"s": value, "r": run, "l": loan}).rowcount == 1
+
+    return loan, week, score
+
+
+def test_a_loan_that_came_back_for_its_score_stays_back(site, scored):
+    loan, week, score = scored
+    with db.engine(site["url"]).begin() as c:
+        q = ("INSERT INTO review_decision (loan_id, run_id, decision, note, username) "
+             "VALUES (:l, :r, 'not_a_concern', '', 'risk_lead')")  # fmt: skip
+        c.execute(sa.text(q), {"l": loan, "r": week[0]})
+    hidden = lambda: site["call"]("risk_lead", "GET", f"/loans/{loan}").json()["hidden_until"] is not None  # noqa: E731
+    listed = lambda: loan in str(site["call"]("risk_lead", "GET", "/worklist").json()["items"])  # noqa: E731
+    score(0.50, 0.60, 0.64)
+    assert hidden() and not listed()
+    score(0.50, 0.66, 0.64)
+    assert listed() and not hidden()
+
+
+def test_a_decision_on_replaced_scores_is_refused(site, scored):
+    loan, week, _ = scored
+    page = site["call"]("risk_lead", "GET", f"/loans/{loan}").json()
+    assert page["run_id"] == week[-1]
+    send = lambda run: site["call"]("risk_lead", "POST", f"/loans/{loan}/decisions",  # noqa: E731
+                                    json={"decision": "keep_watching", "note": "", "run_id": run})  # fmt: skip
+    assert send(week[-2]).status_code == 409
+    assert send(week[-1]).status_code == 201
+    decisions = site["call"]("risk_lead", "GET", f"/loans/{loan}").json()["decisions"]
+    assert len(decisions) == len(page["decisions"]) + 1

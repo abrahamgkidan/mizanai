@@ -1,0 +1,132 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      db:
+        image: postgres:16-alpine
+        env: {POSTGRES_PASSWORD: ci}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    env:
+      MIZAN_TEST_DATABASE_URL: postgresql+pg8000://postgres:ci@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.lock && pip install --no-deps -e . && pip install -e '.[dev]' -c <(grep -o '^[a-z0-9-]*==[^ ]*' requirements.lock)
+        shell: bash
+      - run: python check_kit.py
+      - run: ruff check . && ruff format --check .
+      - run: mypy
+      - run: pytest -n 4 --dist loadfile
+
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        seeds: ["1 2 3 4 5", secret]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.lock && pip install --no-deps .
+      - name: Run evals
+        shell: bash
+        env:
+          SEEDS: ${{ matrix.seeds }}
+          SECRET_SEEDS: ${{ secrets.EVAL_SEEDS }}   # three numbers set by a person; never printed (EVALS section 7)
+        run: |
+          secret=0
+          if [ "$SEEDS" = secret ]; then
+            [ -n "$SECRET_SEEDS" ] || { echo "::error::EVAL_SEEDS is not set, so the secret-seed eval did not run. An eval that has not run counts as failed."; exit 1; }
+            SEEDS="$SECRET_SEEDS"; secret=1
+          fi
+          cd evals
+          run() {
+            python run_evals.py \
+              --train "mizan train --data {data} --cutoff {cutoff} --model {model}" \
+              --backtest "mizan backtest --data {data} --from {start} --to {end} --model {model} --out {out}" \
+              --validate "mizan validate --data {data} --report {out}" --seeds $SEEDS --report ../report.json
+          }
+          if [ $secret = 1 ]; then
+            if run > /dev/null 2>&1; then echo PASS; else echo FAIL; exit 1; fi
+          else
+            run
+          fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always() && matrix.seeds != 'secret'
+        with: {name: eval-report, path: report.json, if-no-files-found: ignore}
+
+  bundle:
+    # A throwaway key: this proves that the bundle installs and runs offline. Release bundles are made by a person (H3).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TRIVY: aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: {python-version: "3.12"}
+      - run: pip install numpy pandas
+      - name: Build the bundle
+        run: |
+          openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/key.pem"
+          openssl pkey -in "$RUNNER_TEMP/key.pem" -pubout -out "$RUNNER_TEMP/pub.pem"
+          scripts/build_bundle.sh "$RUNNER_TEMP/key.pem" "$RUNNER_TEMP/out"
+      - name: Container scan (E-SEC-04)
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+          for image in "mizan:$version" "mizan-db:$version"; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image --scanners vuln,secret \
+              --severity HIGH,CRITICAL --exit-code 1 "$image"
+          done
+      - name: Install and run offline (E-SEC-02, E-OPS-01)
+        run: |
+          cd "$RUNNER_TEMP/out"
+          openssl pkeyutl -verify -pubin -inkey ../pub.pem -rawin -in mizan-*.sha256 -sigfile mizan-*.sig
+          sha256sum -c mizan-*.sha256
+          mkdir "$RUNNER_TEMP/server" && tar -C "$RUNNER_TEMP/server" -xf "$RUNNER_TEMP"/out/mizan-*.tar
+          cd "$RUNNER_TEMP"/server/mizan-*
+          ./install.sh
+          "$GITHUB_WORKSPACE/scripts/check_offline.sh" "$PWD"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: {node-version: 22}
+      - name: Browser test (E-REV-01)
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
+          BASE_URL=http://127.0.0.1:8000 OFFICER=officer PASSWORD=offline-check-officer node tests/browser/review.mjs
+
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: {python-version: "3.12"}
+      - run: pip install bandit pip-audit
+      - name: Python packages
+        run: pip-audit -r requirements.lock --require-hashes --disable-pip
+      - name: Web packages
+        run: cd web && npm audit --audit-level=high
+      - name: Code
+        run: bandit -r src -ll
+      - name: Secrets
+        run: >
+          docker run --rm -v "$PWD:/repo:ro"
+          zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --no-banner --redact

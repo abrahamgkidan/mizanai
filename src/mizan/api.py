@@ -51,6 +51,11 @@ class Decision(BaseModel):
     decision: Literal["keep_watching", "contact_borrower", "prepare_restructuring", "not_a_concern"]
     note: Text
     corrects_id: int | None = None
+    run_id: int | None = None
+
+
+class Capacity(BaseModel):
+    capacity: int = Field(ge=1, le=10_000, strict=True)
 
 
 class NewUser(BaseModel):
@@ -176,9 +181,16 @@ def get_loan(loan_id: str, user: Reader, c: Db) -> dict[str, Any]:
 @r.post("/loans/{loan_id}/decisions", status_code=201)
 def post_decision(loan_id: str, body: Decision, user: Reviewer, c: Db) -> dict[str, Any]:
     try:
-        return review.decide(c, user, loan_id, body.decision, body.note, body.corrects_id)
+        return review.decide(c, user, loan_id, body.decision, body.note, body.corrects_id, body.run_id)
+    except jobs.Conflict:
+        raise
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
+
+
+@r.post("/capacity")
+def post_capacity(body: Capacity, user: Lead, c: Db) -> dict[str, int]:
+    return {"capacity": review.set_capacity(c, user, body.capacity)}
 
 
 @r.get("/reports/performance")

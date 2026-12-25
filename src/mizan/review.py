@@ -1,4 +1,4 @@
-"""What officers read and write: the weekly list, a loan's page, and decisions (REV-01 to REV-04)."""
+"""What officers read and write: the weekly list, a loan's page, and decisions (REV-01 to REV-06)."""
 
 from __future__ import annotations
 
@@ -10,12 +10,47 @@ import sqlalchemy as sa
 from mizan import db
 from mizan.asof import Portfolio
 from mizan.dates import NEVER, to_day, to_iso
+from mizan.jobs import Conflict
 from mizan.security import User
 
 DECISIONS = ("keep_watching", "contact_borrower", "prepare_restructuring", "not_a_concern")
+ROW = ("loan_id", "sector", "district", "product", "outstanding", "currency")
+DEFAULT_CAPACITY = 50
+HIDE_DAYS = 30
+HIDE_RISE = 0.15
 
 # The run chosen last for each scoring date is the one that counts.
 _CURRENT = "SELECT DISTINCT ON (as_of) id, batch_id, as_of FROM scoring_run ORDER BY as_of, chosen_at DESC, id DESC"
+
+_SHOWN = f"WITH shown AS MATERIALIZED ({_CURRENT}) "
+
+# When a loan's newest decision stops hiding it, or null if it does not hide it. Needs `s`, the loan's current score,
+# and _SHOWN. Once a later list has shown the rise, the loan stays back even if its score then slips.
+# The rise is rounded because 0.95 - 0.80 is a little under 0.15 in binary.
+_HIDDEN = (
+    "LEFT JOIN LATERAL (SELECT decision, run_id, created_at + make_interval(days => :hide_days) AS ends "
+    "                   FROM review_decision WHERE loan_id = s.loan_id ORDER BY id DESC LIMIT 1) d ON true "
+    "LEFT JOIN scoring_run dr ON dr.id = d.run_id "
+    "LEFT JOIN loan_score b ON b.run_id = d.run_id AND b.loan_id = s.loan_id "
+    "LEFT JOIN LATERAL (SELECT d.ends AS hidden_until WHERE s.flagged AND d.decision = 'not_a_concern' "
+    "  AND d.ends > now() AND round((greatest(s.score, (SELECT max(m.score) FROM shown x JOIN loan_score m "
+    "    ON m.run_id = x.id WHERE m.loan_id = s.loan_id AND x.as_of > dr.as_of)) - b.score)::numeric, 9) < :hide_rise"
+    ") h ON true "
+)
+_HIDE = {"hide_days": HIDE_DAYS, "hide_rise": HIDE_RISE}
+
+
+def capacity(c: sa.Connection) -> int:
+    found = c.execute(sa.text("SELECT capacity FROM review_capacity ORDER BY id DESC LIMIT 1")).scalar()
+    return DEFAULT_CAPACITY if found is None else int(found)
+
+
+def set_capacity(c: sa.Connection, user: User, value: int) -> int:
+    q = sa.text("INSERT INTO review_capacity (capacity, username) VALUES (:v, :u)")
+    before = capacity(c)
+    c.execute(q, {"v": value, "u": user.username})
+    db.audit(c, user.username, "set_capacity", capacity=value, before=before)
+    return value
 
 
 def latest_run(c: sa.Connection) -> Any:
@@ -27,38 +62,57 @@ def worklist(
     c: sa.Connection, user: User, district: str | None, sector: str | None, product: str | None,
     decision_status: str | None,
 ) -> dict[str, Any]:  # fmt: skip
+    limit = capacity(c)
     empty: dict[str, Any] = {
         "as_of": None,
         "total_flagged": 0,
+        "capacity": limit,
+        "left_off": 0,
         "items": [],
+        "hidden": {"count": 0, "items": []},
         "insufficient_history": {"count": 0, "items": []},
     }
     run = latest_run(c)
     if run is None:
         return empty
-    mine = {"run": run.id, "batch": run.batch_id, "all": user.role != "officer", "districts": list(user.districts)}
+    mine = {
+        "run": run.id,
+        "batch": run.batch_id,
+        "all": user.role != "officer",
+        "districts": list(user.districts),
+        **_HIDE,
+    }
     flagged = c.execute(
         sa.text(
+            # The places are given out over the whole bank first, and only then narrowed to the user's districts.
+            f"{_SHOWN} SELECT * FROM ("  # noqa: S608  # nosec B608
             "SELECT s.loan_id, l.sector, l.district, l.product, s.outstanding, l.currency, s.score, "
             "r.sentence AS main_reason, coalesce(d.decision, 'none') AS decision_status, "
-            "coalesce(a.records, 0) AS records_set_aside "
+            "coalesce(a.records, 0) AS records_set_aside, h.hidden_until, "
+            "row_number() OVER (PARTITION BY h.hidden_until IS NULL "
+            "                   ORDER BY s.score DESC, s.outstanding DESC, s.loan_id) AS place "
             "FROM loan_score s JOIN loan l ON l.batch_id = :batch AND l.loan_id = s.loan_id "
             "LEFT JOIN set_aside a ON a.batch_id = :batch AND a.loan_id = s.loan_id "
             "LEFT JOIN reason r ON r.run_id = s.run_id AND r.loan_id = s.loan_id AND r.position = 0 "
-            "LEFT JOIN LATERAL (SELECT decision FROM review_decision d WHERE d.loan_id = s.loan_id "
-            "                   ORDER BY id DESC LIMIT 1) d ON true "
-            "WHERE s.run_id = :run AND s.flagged AND (:all OR l.district = ANY(:districts)) "
-            "ORDER BY s.score DESC, s.outstanding DESC, s.loan_id"
+            f"{_HIDDEN} WHERE s.run_id = :run AND s.flagged) x "
+            "WHERE :all OR district = ANY(:districts) ORDER BY place"
         ),
         mine,
     ).all()
-    weeks = _weeks_flagged(c, [f.loan_id for f in flagged])
-    items = [{"rank": i, **f._mapping, "weeks_flagged": weeks[f.loan_id]} for i, f in enumerate(flagged, 1)]
+    listed = [f for f in flagged if f.hidden_until is None and f.place <= limit]
+    weeks = _weeks_flagged(c, [f.loan_id for f in listed])
+    items = [{"rank": i, **{k: v for k, v in f._mapping.items() if k not in ("hidden_until", "place")},
+              "weeks_flagged": weeks[f.loan_id]} for i, f in enumerate(listed, 1)]  # fmt: skip
     want = {"district": district, "sector": sector, "product": product}
 
     def keep(x: Any) -> bool:
         return all(v is None or x[k] == v for k, v in want.items())
 
+    hidden = [
+        {**{k: f._mapping[k] for k in (*ROW, "score")}, "hidden_until": f.hidden_until.isoformat()}
+        for f in flagged if f.hidden_until is not None
+    ]  # fmt: skip
+    dismissed = [x for x in hidden if keep(x)]
     short = c.execute(
         sa.text(
             "SELECT s.loan_id, l.sector, l.district, l.product, s.outstanding, l.currency "
@@ -71,8 +125,11 @@ def worklist(
     unknown = [dict(x._mapping) for x in short if keep(x._mapping)]
     return {
         "as_of": run.as_of.isoformat(),
-        "total_flagged": len(items),
+        "total_flagged": len(flagged),
+        "capacity": limit,
+        "left_off": len(flagged) - len(items) - len(hidden),
         "items": [x for x in items if keep(x) and decision_status in (None, x["decision_status"])],
+        "hidden": {"count": len(dismissed), "items": dismissed},
         "insufficient_history": {"count": len(unknown), "items": unknown},
     }
 
@@ -111,8 +168,9 @@ def loan_page(c: sa.Connection, user: User, loan_id: str) -> dict[str, Any]:
     day = to_day(run.as_of)
     facts = book.facts(day).iloc[0]
     key = {"r": run.id, "l": loan_id}
-    q = sa.text("SELECT status, score, flagged FROM loan_score WHERE run_id = :r AND loan_id = :l")
-    s = c.execute(q, key).first()
+    q = sa.text(f"{_SHOWN} SELECT s.status, s.score, s.flagged, h.hidden_until "  # noqa: S608  # nosec B608
+                f"FROM loan_score s {_HIDDEN} WHERE s.run_id = :r AND s.loan_id = :l")  # fmt: skip
+    s = c.execute(q, {**key, **_HIDE}).first()
     reasons = c.execute(
         sa.text("SELECT code, sentence, period, evidence FROM reason WHERE run_id = :r AND loan_id = :l "
                 "ORDER BY position"), key,
@@ -131,11 +189,13 @@ def loan_page(c: sa.Connection, user: User, loan_id: str) -> dict[str, Any]:
         "loan": {**{k: getattr(loan, k) for k in fields}, "disbursed_at": loan.disbursed_at.isoformat(),
                  "outstanding": float(facts.outstanding)},
         "as_of": run.as_of.isoformat(),
+        "run_id": run.id,
         "status": status,
         "score": shown(s) if s else None,
         "flagged": bool(s and s.flagged),
         "reasons": [dict(r._mapping) for r in reasons],
         "records_set_aside": left_out,
+        "hidden_until": s.hidden_until.isoformat() if s and s.hidden_until else None,
         "timeline": _timeline(book, day),
         "score_history": [{"as_of": h.as_of.isoformat(), "score": shown(h), "status": h.status, "flagged": h.flagged}
                           for h in history],
@@ -171,9 +231,11 @@ def _entry(r: Any) -> dict[str, Any]:
 
 
 def decide(
-    c: sa.Connection, user: User, loan_id: str, decision: str, note: str, corrects_id: int | None
+    c: sa.Connection, user: User, loan_id: str, decision: str, note: str, corrects_id: int | None, run_id: int | None
 ) -> dict[str, Any]:
     _, run = find_loan(c, user, loan_id)
+    if run_id not in (None, run.id):
+        raise Conflict("this loan was scored again after you opened it; reload the page and check it before deciding")
     if corrects_id is not None:
         q = sa.text("SELECT 1 FROM review_decision WHERE id = :i AND loan_id = :l")
         if not c.execute(q, {"i": corrects_id, "l": loan_id}).scalar():

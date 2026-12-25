@@ -1,0 +1,87 @@
+import { StrictMode, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { ROLES, get, post, whenSignedOut, type Role, type User } from "./api";
+import icon from "./icon.svg";
+import { Audit, Imports, Models, Results, Users } from "./office";
+import { List, Loan } from "./review";
+import { Link, Page, Waiting, usePath } from "./ui";
+import "./style.css";
+
+// What to show. The server decides what is allowed.
+const MENU: { path: string; label: string; roles: Role[]; view: (u: User) => ReactNode }[] = [
+  { path: "/", label: "Weekly list", roles: ["officer", "risk_lead", "auditor"], view: () => <List /> },
+  { path: "/results", label: "Results", roles: ["risk_lead", "auditor"], view: () => <Results /> },
+  { path: "/models", label: "Models", roles: ["risk_lead", "auditor"], view: (u) => <Models user={u} /> },
+  { path: "/imports", label: "Imports", roles: ["admin", "risk_lead", "auditor"], view: (u) => <Imports user={u} /> },
+  { path: "/users", label: "Users", roles: ["admin", "auditor"], view: (u) => <Users user={u} /> },
+  { path: "/audit", label: "Audit log", roles: ["auditor"], view: () => <Audit /> },
+];
+
+function App() {
+  const [user, setUser] = useState<User | null | undefined>(undefined);
+  const path = usePath();
+  useEffect(() => {
+    whenSignedOut(() => setUser(null));
+    get<User>("/auth/me").then(setUser, () => setUser(null));
+  }, []);
+  if (user === undefined) return <main><Waiting /></main>;
+  if (user === null) return <SignIn done={setUser} />;
+  const menu = MENU.filter((m) => m.roles.includes(user.role));
+  const loan = path.match(/^\/loans\/([^/]+)$/);
+  const here = path === "/" && user.role === "admin" ? menu[0] : menu.find((m) => m.path === path);
+  return (
+    <>
+      <nav aria-label="Main">
+        <span className="brand"><img src={icon} alt="" width={26} height={26} />MizanAI</span>
+        <div className="links">{menu.map((m) => <Link key={m.path} to={m.path} current={m === here || (!!loan && m.path === "/")}>{m.label}</Link>)}</div>
+        <Link to="/account" className="who" current={path === "/account"}>{user.username}<small>{ROLES[user.role]}</small></Link>
+      </nav>
+      {loan && user.role !== "admin" ? <Loan key={loan[1]} id={decodeURIComponent(loan[1])} user={user} />
+        : path === "/account" ? <Account out={() => setUser(null)} />
+        : here ? here.view(user) : <Page title="Page not found"><Link to="/">Go to the start page</Link></Page>}
+    </>
+  );
+}
+
+function SignIn({ done }: { done: (u: User) => void }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const send = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true); setError("");
+    const v = Object.fromEntries(new FormData(e.currentTarget));
+    try { done(await post<User>("/auth/login", v)); } catch (x) { setError((x as Error).message); setBusy(false); }
+  };
+  return (
+    <main className="signin">
+      <form onSubmit={send}>
+        <img src={icon} alt="" width={44} height={44} /><h1>Sign in to MizanAI</h1>
+        <label>Username<input name="username" autoComplete="username" required autoFocus /></label>
+        <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
+        <button className="main" disabled={busy}>{busy ? "Signing in" : "Sign in"}</button>
+        {error && <p className="bad" role="alert">{error}</p>}
+      </form>
+    </main>
+  );
+}
+
+function Account({ out }: { out: () => void }) {
+  const [state, setState] = useState<{ bad?: string; good?: boolean }>({});
+  const send = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    try { await post("/auth/password", Object.fromEntries(new FormData(form))); form.reset(); setState({ good: true }); } catch (x) { setState({ bad: (x as Error).message }); }
+  };
+  return (
+    <Page title="Your account" aside={<button onClick={() => post("/auth/logout").finally(out)}>Sign out</button>}>
+      <form onSubmit={send} className="panel narrow"><h2>Change your password</h2>
+        <label>Current password<input name="current" type="password" autoComplete="current-password" required /></label>
+        <label>New password, 12 characters or more<input name="new" type="password" autoComplete="new-password" minLength={12} required /></label>
+        <button className="main">Change password</button>
+        {state.bad && <p className="bad" role="alert">{state.bad}</p>}{state.good && <p className="good" role="status">Password changed. Other sessions were signed out.</p>}
+      </form>
+    </Page>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);

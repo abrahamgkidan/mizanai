@@ -1,0 +1,75 @@
+# One server, no route out. Install with install.sh; see INSTALL.md.
+name: mizan
+
+x-app: &app
+  image: mizan:${MIZAN_VERSION:-0.1.0}
+  pull_policy: never
+  restart: unless-stopped
+  read_only: true
+  tmpfs: ["/tmp:size=2g"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  environment: &env
+    MIZAN_DATABASE_URL_FILE: /run/secrets/database_url
+    MIZAN_HTTPS: ${MIZAN_HTTPS:-0}
+    MIZAN_MAPPING: ${MIZAN_MAPPING:-}
+  secrets: [database_url]
+  volumes:
+    - ${MIZAN_EXPORTS:-./exports}:/exports:ro   # the lender's files: read only (SEC-03)
+    - ${MIZAN_WORK:-./work}:/work
+  depends_on:
+    db: {condition: service_healthy}
+
+services:
+  db:
+    image: mizan-db:${MIZAN_VERSION:-0.1.0}
+    pull_policy: never
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_USER: mizan
+      POSTGRES_DB: mizan
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+    secrets: [database_password]
+    volumes: ["database:/var/lib/postgresql/data"]
+    networks: [inside]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mizan", "-h", "127.0.0.1"]
+      interval: 5s
+      retries: 20
+
+  web:
+    <<: *app
+    networks: [inside, door]
+    ports: ["${MIZAN_LISTEN:-127.0.0.1:8000}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      retries: 12
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    networks: [inside]
+
+  # docker compose run --rm tool <any mizan command>
+  tool:
+    <<: *app
+    restart: "no"
+    profiles: [tool]
+    networks: [inside]
+
+networks:
+  inside:
+    internal: true
+  door:   # lets browsers in; without address translation nothing inside can reach out through it (SEC-04)
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+
+volumes:
+  database:
+
+secrets:
+  database_password: {file: ./secrets/database_password}
+  database_url: {file: ./secrets/database_url}

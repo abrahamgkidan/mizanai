@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mizan"
+version = "0.1.0"
+description = "MizanAI: early warning of repayment trouble, for lenders"
+requires-python = ">=3.12"
+license = "LicenseRef-Proprietary"
+dependencies = [
+  "numpy>=2.1", "pandas>=2.2", "scikit-learn>=1.6", "threadpoolctl>=3.5", "pyyaml>=6.0",
+  "sqlalchemy>=2.0", "alembic>=1.14", "pg8000>=1.31",
+  "fastapi>=0.115", "uvicorn>=0.34", "python-multipart>=0.0.20", "argon2-cffi>=23.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-xdist>=3.6", "httpx>=0.28", "ruff>=0.9", "mypy>=1.14", "bandit>=1.8", "pip-audit>=2.7",
+       "pandas-stubs", "types-PyYAML"]
+
+[project.scripts]
+mizan = "mizan.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mizan = ["migrations/*.py", "migrations/versions/*.py", "static/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+src = ["src"]
+extend-exclude = ["evals", "check_kit.py"]
+
+[tool.ruff.format]
+exclude = ["tests/spec/**"]  # kept as the test writer left them
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "C4", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+"tests/spec/**" = ["S", "E501", "I", "SIM"]  # independent tests, left in their author's layout
+"scripts/**" = ["S603", "S607"]
+
+[tool.mypy]
+packages = ["mizan"]
+mypy_path = "src"
+check_untyped_defs = true
+warn_unused_ignores = true
+no_implicit_optional = true
+[[tool.mypy.overrides]]
+module = ["sklearn.*", "pg8000.*", "threadpoolctl"]
+ignore_missing_imports = true

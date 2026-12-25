@@ -1,0 +1,97 @@
+export type Role = "officer" | "risk_lead" | "auditor" | "admin";
+export type Decision = "keep_watching" | "contact_borrower" | "prepare_restructuring" | "not_a_concern";
+export interface User { username: string; role: Role; districts: string[]; active?: boolean }
+export interface LoanRow {
+  loan_id: string; sector: string; district: string; product: string; outstanding: number; currency: string;
+}
+export interface ListItem extends LoanRow {
+  rank: number; score: number; main_reason: string; records_set_aside: number; weeks_flagged: number; decision_status: Decision | "none";
+}
+export interface Worklist {
+  as_of: string | null; total_flagged: number; items: ListItem[];
+  insufficient_history: { count: number; items: LoanRow[] };
+}
+export interface Instalment {
+  instalment_no: number; due_date: string; amount_due: number; paid_in_full_at: string | null; amount_paid: number;
+  days_late: number | null; state: "paid" | "part_paid" | "unpaid" | "upcoming";
+}
+export interface ScorePoint { as_of: string; score: number | null; status: string; flagged: boolean }
+export interface DecisionEntry {
+  id: number; decision: Decision; note: string; user: string; created_at: string; corrects_id: number | null;
+}
+export interface LoanPage {
+  loan: LoanRow & {
+    borrower_id: string; disbursed_at: string; principal: number; frequency_months: number; instalment_count: number;
+  };
+  as_of: string; status: "scored" | "insufficient_history" | "not_eligible"; score: number | null; flagged: boolean;
+  reasons: { code: string; sentence: string; period: string; evidence: { metric: string; value: number }[] }[];
+  records_set_aside: number; timeline: Instalment[]; score_history: ScorePoint[]; decisions: DecisionEntry[];
+}
+export interface Side {
+  metrics: Record<string, number | null>; counts: Record<string, { numerator: number; denominator: number }>;
+  unneeded_flags: number; missed_problem_loans: number; ci95: Record<string, [number | null, number | null]>;
+}
+export interface Report {
+  period: { from: string; to: string; outcomes_to: string }; model: Side; rules: Side; rules_same_alerts: Side;
+  segments: Record<string, {
+    group: string; alerts: number; correct: number; problem_loans: number; caught: number;
+    precision: number | null; recall_before_miss: number | null; median_days_before_miss: number | null;
+  }[]>;
+  missed_problem_loans: { loan_id: string; first_missed_payment: string; sector: string; likely_reason: string }[];
+  notes: string[];
+}
+export interface Model {
+  id: number; kind: string; status: "candidate" | "active" | "retired"; created_at: string; approved_by: string | null;
+  metrics: { choice?: string; cutoff?: string }; backtest: Record<string, number> | null;
+}
+export interface Batch {
+  id: number; status: "accepted" | "rejected"; created_at: string; rows_total: number; rows_defective: number;
+  defects: Record<string, number>; is_current: boolean;
+  scoring: { as_of: string; status: "queued" | "done" | "failed"; error: string | null } | null;
+}
+export interface AuditItem { id: number; at: string; actor: string; action: string; object: string; detail: object }
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string, readonly body: unknown) { super(message); }
+}
+
+let onSignedOut = () => {};
+export const whenSignedOut = (f: () => void) => { onSignedOut = f; };
+
+async function call<T>(method: string, path: string, body?: object): Promise<T> {
+  const form = body instanceof FormData;
+  let r: Response;
+  try {
+    r = await fetch(`/api${path}`, {
+      method,
+      headers: { ...(method === "POST" ? { "X-Mizan-Request": "1" } : {}), ...(body && !form ? { "Content-Type": "application/json" } : {}) },
+      body: form ? body : body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, "The server did not answer. Check your connection and try again.", null);
+  }
+  const data = r.status === 204 ? null : await r.json().catch(() => null);
+  if (!r.ok) {
+    if (r.status === 401 && path !== "/auth/login") onSignedOut();
+    const d = data?.detail;
+    throw new ApiError(r.status, typeof d === "string" ? sentence(d) : "That request was not accepted. Check the values and try again.", data);
+  }
+  return data as T;
+}
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? "" : ".");
+export const get = <T,>(path: string) => call<T>("GET", path);
+export const post = <T,>(path: string, body?: object) => call<T>("POST", path, body);
+
+export const DECISIONS: Record<Decision, string> = {
+  keep_watching: "Keep watching", contact_borrower: "Contact borrower",
+  prepare_restructuring: "Prepare restructuring", not_a_concern: "Not a concern",
+};
+export const ROLES: Record<Role, string> = {
+  officer: "Credit officer", risk_lead: "Credit-risk lead", auditor: "Auditor", admin: "Administrator",
+};
+export const words = (code: string) => { const s = code.replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
+export const money = (n: number) => n.toLocaleString("en-GB", { maximumFractionDigits: 0 });
+export const date = (iso: string) =>
+  new Date(iso.length === 10 ? `${iso}T00:00:00` : iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+export const moment = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });

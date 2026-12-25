@@ -1,0 +1,138 @@
+"""Commands that use the database."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import logging
+import sys
+from pathlib import Path
+from typing import Any
+
+import sqlalchemy as sa
+
+from mizan import db, jobs, security
+from mizan.commands.offline import add_data, iso_date, open_batch
+
+ACTOR = "command line"
+
+
+def register(sub: Any) -> None:
+    p = sub.add_parser("db", help="database maintenance")
+    s = p.add_subparsers(dest="action", required=True)
+    s.add_parser("upgrade").set_defaults(run=lambda a: db.upgrade(db.url_from_env()))
+
+    p = sub.add_parser("user", help="manage accounts")
+    s = p.add_subparsers(dest="action", required=True).add_parser("create")
+    s.add_argument("--username", required=True)
+    s.add_argument("--role", required=True, choices=security.ROLES)
+    s.add_argument("--district", nargs="*", default=[])
+    s.add_argument("--password-stdin", action="store_true", required=True)
+    s.set_defaults(run=user_create)
+
+    p = sub.add_parser("import", help="load a batch into the database")
+    add_data(p)
+    p.add_argument("--defects", help="write the list of defective rows to this CSV file")
+    p.set_defaults(run=import_batch)
+
+    p = sub.add_parser("model", help="manage model versions")
+    s = p.add_subparsers(dest="action", required=True).add_parser("register")
+    s.add_argument("--model", required=True)
+    s.add_argument("--report", help="report.json from `mizan report`")
+    s.add_argument("--approve-as", metavar="USER", help="the credit-risk lead who approved the report")
+    s.set_defaults(run=model_register)
+
+    p = sub.add_parser("weekly", help="score the current batch")
+    p.add_argument("--as-of", required=True, type=iso_date)
+    p.add_argument("--weeks", type=int, default=1)
+    p.set_defaults(run=weekly)
+
+    p = sub.add_parser("reproduce", help="score a past run again and compare")
+    p.add_argument("--run", dest="run_id", type=int, required=True)
+    p.set_defaults(run=reproduce)
+
+    p = sub.add_parser("source-check", help="confirm that a source account cannot write")
+    p.set_defaults(run=source_check)
+
+    sub.add_parser("worker", help="run queued jobs").set_defaults(run=worker)
+    p = sub.add_parser("serve", help="web server")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p.set_defaults(run=serve)
+
+
+def user_create(a: argparse.Namespace) -> int:
+    password = sys.stdin.readline().rstrip("\n")
+    with db.engine(db.url_from_env()).begin() as c:
+        try:
+            security.create_user(c, a.username, password, a.role, a.district, ACTOR)
+        except FileExistsError as e:
+            raise ValueError(str(e)) from e
+    print(f"created {a.username} ({a.role})")
+    return 0
+
+
+def import_batch(a: argparse.Namespace) -> int:
+    batch = open_batch(a)
+    if a.defects:
+        with open(a.defects, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["table", "line", "codes"])
+            w.writerows([r["table"], r["line"], " ".join(r["codes"])] for r in batch.report["rows"])
+    batch_id, new = db.store_batch(db.url_from_env(), batch, ACTOR)
+    batch.require_accepted()
+    print(f"batch {batch_id}: {'imported' if new else 'already imported, nothing changed'}, "
+          f"{batch.report['rows_defective']} of {batch.report['rows_total']} rows set aside")  # fmt: skip
+    return 0
+
+
+def model_register(a: argparse.Namespace) -> int:
+    url = db.url_from_env()
+    report = json.loads(Path(a.report).read_text(encoding="utf-8")) if a.report else None
+    model_id = jobs.register_model(url, a.model, report, ACTOR)
+    if a.approve_as:
+        with db.engine(url).begin() as c:
+            q = sa.text("SELECT role FROM app_user WHERE username = :u AND active")
+            if c.execute(q, {"u": a.approve_as}).scalar() != "risk_lead":
+                raise ValueError("only an active credit-risk lead can approve a model")
+            q = sa.text("SELECT status FROM model_version WHERE id = :i")
+            if c.execute(q, {"i": model_id}).scalar() != "active":  # approving twice changes nothing
+                jobs.approve_model(c, model_id, a.approve_as)
+    print(f"model {model_id}: {'active' if a.approve_as else 'waiting for approval'}")
+    return 0
+
+
+def weekly(a: argparse.Namespace) -> int:
+    url = db.url_from_env()
+    for day in jobs.weekly_dates(a.as_of, max(1, a.weeks)):
+        print(f"{day}: run {jobs.run_weekly(url, day, ACTOR)}")
+    return 0
+
+
+def reproduce(a: argparse.Namespace) -> int:
+    same = jobs.reproduce(db.url_from_env(), a.run_id)
+    print(f"run {a.run_id}: {'identical' if same else 'DIFFERENT'}")
+    return 0 if same else 1
+
+
+def source_check(a: argparse.Namespace) -> int:
+    from mizan import source
+
+    source.assert_read_only(db.url_from_env())
+    print("read-only")
+    return 0
+
+
+def worker(a: argparse.Namespace) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    jobs.work_forever(db.url_from_env())
+
+
+def serve(a: argparse.Namespace) -> None:
+    import uvicorn
+
+    from mizan.api import create_app
+
+    # Request paths hold loan numbers, so there is no access log; views are in the audit log instead.
+    uvicorn.run(create_app(db.url_from_env()), host=a.host, port=a.port, access_log=False, server_header=False)

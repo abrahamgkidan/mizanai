@@ -1,0 +1,125 @@
+# Interface contract, release R1
+
+This page fixes the interfaces that `SPEC.md` leaves open. `SPEC.md` wins if they differ.
+The five commands in SPEC section 7 are unchanged; everything here is in addition.
+
+## Commands
+
+Exit code 0 is success, 2 is bad input or a rejected batch, 1 is any other failure. Errors go to stderr.
+
+| Command | Notes |
+|---|---|
+| `mizan validate --data DIR --report FILE [--mapping FILE] [--max-defect-rate 0.02]` | Always writes the report and exits 0, even when the batch would be rejected. |
+| `mizan train --data DIR --cutoff DATE --model DIR [--mode auto\|rules] [--mapping FILE]` | `auto` keeps the rules score unless a trained model beats it. |
+| `mizan backtest`, `mizan score` | As SPEC section 7, plus `[--mapping FILE]`. Each also writes `FILE.run.json`. |
+| `mizan report --data DIR --backtest FILE --from DATE --to DATE --data-end DATE --out DIR` | Writes `report.json` and `report.html`. Refuses a back-test made from other data or dates, and warns when the period overlaps training. |
+| `mizan db upgrade` | Creates or migrates the database at `MIZAN_DATABASE_URL`. |
+| `mizan user create --username U --role ROLE [--district D01 ...] --password-stdin` | |
+| `mizan import --data DIR [--mapping FILE] [--defects FILE]` | Loads a batch into the database. Exit 2 when rejected. |
+| `mizan model register --model DIR [--report FILE] [--approve-as USER]` | Stores a model as a candidate. Only a credit-risk lead can be named in `--approve-as`. |
+| `mizan weekly --as-of DATE [--weeks N]` | Scores the current batch with the active model, for N weeks ending on DATE. |
+| `mizan reproduce --run ID` | Rescores a past run; exit 1 if any score differs. |
+| `mizan worker`, `mizan serve` | Job runner and web server. |
+
+### validate report
+
+```json
+{"defects": {"MISSING_PAID_AT": 0, "NEGATIVE_AMOUNT": 0, "ORPHAN_LOAN": 0, "RECORDED_BEFORE_PAID": 0, "DUPLICATE_PAYMENT": 0},
+ "other_defects": {"INVALID_VALUE": 0, "UNKNOWN_INSTALMENT": 0, "DUPLICATE_KEY": 0},
+ "rows_total": 0, "rows_defective": 0, "defect_rate": 0.0, "max_defect_rate": 0.02, "accepted": true,
+ "rows": [{"table": "payments", "line": 2, "codes": ["MISSING_PAID_AT"]}]}
+```
+
+`line` is the line number in the CSV, with the header as line 1. A row can carry several codes and is counted
+once in `rows_defective`. The rate is over all rows in all five tables. The batch is rejected when the rate is
+strictly above the limit. For duplicates the first copy is kept and later identical copies are defective.
+
+### Column mapping (YAML)
+
+```yaml
+files:   {loans: facilities.csv}            # optional; default <table>.csv
+columns: {loans: {loan_id: ACC_NO, sector: SEC_CD}}   # contract name: lender's name
+codes:   {loans: {sector: {"01": agriculture}}}       # lender's code: contract value
+```
+
+Anything not listed keeps its contract name. Extra columns in a file are ignored.
+
+### Run record (`FILE.run.json`, and `run.json` in a model folder)
+
+`{"kind", "data_fingerprint", "code_version", "settings", "seed", "metrics", "output_sha256"}`
+
+## Web API
+
+Base path `/api`. JSON. Session cookie `mizan_session` (HttpOnly, SameSite=Strict). Every POST must carry the
+header `X-Mizan-Request: 1`, otherwise 403. Interactive docs are off in production.
+
+Status codes: 401 not signed in, 403 role not allowed, 404 not found **or outside the officer's districts**,
+409 conflict, 422 invalid body.
+
+Roles: `officer`, `risk_lead`, `auditor`, `admin`.
+
+| Call | Body or query | Response |
+|---|---|---|
+| `POST /auth/login` | `{username, password}` | `{username, role, districts}`; 401 on failure; 423 when locked (5 failures, 15 minutes) |
+| `POST /auth/logout` | | 204 |
+| `GET /auth/me` | | `{username, role, districts}` |
+| `POST /auth/password` | `{current, new}` | 204, and every other session of that user ends; 403 if `current` is wrong; 422 if `new` is under 12 characters. Any signed-in role |
+| `GET /worklist` | `district`, `sector`, `product`, `decision_status` (a decision value or `none`) | see below |
+| `GET /loans/{loan_id}` | | see below |
+| `POST /loans/{loan_id}/decisions` | `{decision, note, corrects_id?}` | 201 with the decision entry |
+| `GET /reports/performance` | | `report.json` of the active model; 404 if there is none |
+| `GET /models` | | list of `{id, kind, status, created_at, approved_by, metrics}`; risk lead and auditor |
+| `POST /models/{id}/approve`, `POST /models/{id}/rollback` | | `{id, status}`. Rollback on the active model makes the previously active one active again; 409 if there is none |
+| `GET /imports` | | `{items: [{id, status, created_at, rows_total, rows_defective, defects, is_current, scoring}]}`. `scoring` is `{as_of, status, error}` of the scoring job, or null |
+| `POST /imports` | multipart: files `loans`, `schedule`, `payments`, `events`, `watchlist`; form `as_of` | 201 new batch, 200 same content seen before, 422 rejected. Body is the batch item. An accepted new batch queues scoring at `as_of`. An `as_of` in the future, or one where many instalments have fallen due since the last recorded payment, is refused with 409 and nothing is stored |
+| `GET /imports/{id}/defects.csv` | | CSV `table,line,codes`; admin |
+| `GET /audit` | `limit` | `{items: [{id, at, actor, action, object, detail}]}` |
+| `GET /users` | | `{items: [{username, role, districts, active}]}` |
+| `POST /users` | `{username, password, role, districts}` | 201; 409 if it exists; 422 if the password is under 12 characters |
+| `GET /health` | | `{status: "ok"}`; no sign-in |
+
+Decisions: `keep_watching`, `contact_borrower`, `prepare_restructuring`, `not_a_concern`.
+
+`GET /worklist`:
+
+```json
+{"as_of": "2025-03-31", "total_flagged": 2, "items": [
+  {"rank": 1, "loan_id": "L00001", "sector": "sme", "district": "D01", "product": "term", "outstanding": 120000.0,
+   "currency": "ETB", "score": 0.81, "main_reason": "...", "records_set_aside": 0, "weeks_flagged": 3, "decision_status": "none"}],
+ "insufficient_history": {"count": 1, "items": [{"loan_id": "L00002", "sector": "sme", "district": "D01",
+   "product": "term", "outstanding": 90000.0, "currency": "ETB"}]}}
+```
+
+`records_set_aside` counts defective rows of that loan that were left out, so its figures may be wrong.
+For each date the list shows the run that was asked for last.
+
+`rank` is the rank within everything the user may see, before filters. Before the first run `as_of` is null.
+
+`GET /loans/{loan_id}`:
+
+```json
+{"loan": {"loan_id", "borrower_id", "sector", "district", "product", "disbursed_at", "principal", "currency",
+          "frequency_months", "instalment_count", "outstanding"},
+ "as_of": "...", "status": "scored", "score": 0.81, "flagged": true,
+ "reasons": [{"code", "sentence", "period", "evidence": [{"metric", "value"}]}],
+ "records_set_aside": 0,
+ "timeline": [{"instalment_no", "due_date", "amount_due", "paid_in_full_at", "amount_paid", "days_late", "state"}],
+ "score_history": [{"as_of", "score", "status", "flagged"}],
+ "decisions": [{"id", "decision", "note", "user", "created_at", "corrects_id"}]}
+```
+
+`state` is `paid`, `part_paid`, `unpaid` or `upcoming`. The timeline shows only what was recorded by `as_of`.
+Decisions are listed newest first. `score` is null when history is insufficient.
+
+## Python interfaces used by tests
+
+- `mizan.reasons.TEMPLATES`: `dict[str, str]`, template code to English format string.
+- `mizan.reasons.BANNED_PHRASES`: tuple of lower-case phrases; `mizan.reasons.check_sentence(text)` raises `ValueError` if one appears.
+- `mizan.api.create_app(database_url: str) -> FastAPI`.
+- `mizan.source.assert_read_only(database_url)`: raises `PermissionError` if the account could change the source;
+  `mizan.source.connect(database_url)` returns a SQLAlchemy connection after that check.
+- `mizan.jobs.run_pending(database_url) -> int`: runs queued jobs, returns how many ran.
+
+Test fixtures in `tests/conftest.py`: `db_url` (a fresh migrated database for each test module),
+`book_dir` (300 synthetic loans, seed 7), `run_cli(*args, env=None, input=None)`, which returns a `CompletedProcess`.
+Tests that need the database skip nothing: they fail if `MIZAN_TEST_DATABASE_URL` is missing.

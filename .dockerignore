@@ -1,0 +1,9 @@
+*
+!src
+!web
+!pyproject.toml
+!requirements.lock
+web/node_modules
+src/mizan/static
+**/__pycache__
+**/*.egg-info

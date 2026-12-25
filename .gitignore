@@ -1,0 +1,17 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/
+dist/
+build/
+src/mizan/static/
+test-results/
+playwright-report/
+.env
+*.pem
+*.key
+/data/
+/out/

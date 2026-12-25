@@ -36,17 +36,12 @@ chose. That check reports only pass or fail, so there are no figures for those s
 
 ## Problems found in the kit (a person decides, gate H2)
 
-1. **`Book.facts` in `evals/common.py` can see the future.** It picks the payment that completes an instalment, and the
-   first part payment, from all records, and only then looks at `recorded_at`. SPEC RSK-03 forbids this.
-   - *Evidence:* seed 1, loan L02659 on 2024-03-25: the records of that day hold one part payment, so
-     `split_count_last6` should count it; `Book.facts` does not, because it knows an earlier part is recorded later.
-   - *Overpaid instalments* can differ too: 1,000 is due on 1 July; 600 paid on 2 July is recorded on 20 August; 600 paid on
-     5 July and 600 on 9 July are recorded at once. On 29 July the records show it paid. `Book.facts` says 28 days past due.
-   - *Effect:* a correct product could fail E-EXP-01. MizanAI follows the spec, and quotes a split only when its records
-     are at least 7 days old, which is also safer for officers. No gate was changed.
-2. **"No earlier problem event" is read two ways.** SPEC section 5 counts 90 days past due as a problem, so a loan that
-   recovered from it would no longer be eligible. `Book.facts` keeps it, and E-COV-01 requires a row. MizanAI follows
-   the eval.
+1. **Fixed: `Book.facts` in `evals/common.py` could see the future.** It worked out full and part payments from all
+   records, against SPEC RSK-03. It now drops payments recorded after the scoring date first. A person approved the
+   change (issue 2). MizanAI's results did not change. `tests/unit/test_evals.py` covers it.
+2. **Open: "no earlier problem event" is read two ways.** SPEC section 5 counts 90 days past due as a problem, so a loan
+   that recovered from it is not eligible. `Book.facts` keeps it, and MizanAI does the same. The synthetic data has no such
+   loan, so no eval tests this (issue 3).
 
 ## Choices to confirm
 
@@ -67,6 +62,6 @@ approvals before anything could be tried.
 
 1. Review and merge the branch (H1), and protect `main`.
 2. Done: the repository secret `EVAL_SEEDS` is set. Keep the numbers from every agent.
-3. Decide on the two kit problems above (H2).
+3. Decide on the open kit problem above (H2).
 4. Make a signing key off this machine and approve the release bundle (H3).
 5. Confirm decisions D1 to D5 with DBE, and arrange the officer sessions.

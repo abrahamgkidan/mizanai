@@ -17,22 +17,14 @@ class Book:
         self.ids = self.loans.loan_id.to_numpy(); self.row = {l: i for i, l in enumerate(self.ids)}
         n, m = len(self.ids), int(s.instalment_no.max())
         self.disb = day(self.loans.disbursed_at).to_numpy()
-        new = lambda: np.full((n, m), FAR)
-        self.D, self.P, self.R, self.S = new(), new(), new(), new()
+        self.D = np.full((n, m), FAR)
         si, sj = s.loan_id.map(self.row).to_numpy(), s.instalment_no.to_numpy() - 1
         self.D[si, sj] = day(s.due_date)
-        if len(p):
-            p = p.merge(s, on=["loan_id", "instalment_no"])
-            p["pd"], p["rd"] = day(p.paid_at), day(p.recorded_at)
-            p = p.sort_values(["loan_id", "instalment_no", "pd", "rd"], kind="stable")
-            k = p.groupby(["loan_id", "instalment_no"])
-            p["cum"] = k.amount.cumsum(); p["rmax"] = k.rd.cummax()
-            full = p[p.cum >= p.amount_due - TOL].groupby(["loan_id", "instalment_no"], as_index=False).first()
-            i, j = full.loan_id.map(self.row).to_numpy(), full.instalment_no.to_numpy() - 1
-            self.P[i, j], self.R[i, j] = full.pd, full.rmax
-            part = p[p.cum < p.amount_due - TOL].groupby(["loan_id", "instalment_no"], as_index=False).first()
-            i, j = part.loan_id.map(self.row).to_numpy(), part.instalment_no.to_numpy() - 1
-            self.S[i, j] = part.rd
+        p = p.merge(s, on=["loan_id", "instalment_no"])
+        p["i"], p["j"] = p.loan_id.map(self.row).astype(int), p.instalment_no - 1
+        p["pd"], p["rd"], p["amount"] = day(p.paid_at), day(p.recorded_at), p.amount.astype(float)
+        self.pay = p.sort_values(["i", "j", "pd", "rd"], kind="stable")[["i", "j", "pd", "rd", "amount", "amount_due"]]
+        self.P, _ = self.settle(self.pay)
         self.E = np.full(n, FAR)
         if len(ev):
             e = ev.assign(d=day(ev.event_date)).groupby("loan_id").d.min()
@@ -40,11 +32,21 @@ class Book:
         self.watch = w.assign(d=day(w.entered_at)) if len(w) else w.assign(d=[])
         self.last = np.where(self.D < FAR, self.D, -1).max(1)
 
+    def settle(self, p):
+        """Day each instalment was paid in full (FAR if not), and whether it had a part payment, from payments p."""
+        paid, part = np.full(self.D.shape, FAR), np.zeros(self.D.shape, bool)
+        full = p.groupby(["i", "j"]).amount.cumsum() >= p.amount_due - TOL
+        f = p[full].drop_duplicates(["i", "j"])
+        paid[f.i, f.j] = f.pd
+        part[p.i[~full], p.j[~full]] = True
+        return paid, part
+
     def facts(self, t):
-        """Everything knowable on day t. Uses recorded_at, never paid_at alone, to decide visibility."""
+        """Everything knowable on day t. Payments recorded after t are dropped before anything is worked out (RSK-03)."""
         due = self.D <= t
-        known = due & (self.R <= t)
-        late = np.where(due, np.maximum(0, np.where(known, self.P, t) - self.D), 0)
+        paid, part = self.settle(self.pay[self.pay.rd <= t])
+        known = due & (paid < FAR)
+        late = np.where(due, np.maximum(0, np.where(known, paid, t) - self.D), 0)
         n = due.sum(1); m = self.D.shape[1]
         back = n[:, None] - np.arange(m)[None]                    # 1 = latest instalment due
         l3, l6 = (back >= 1) & (back <= 3), (back >= 1) & (back <= 6)
@@ -54,7 +56,7 @@ class Book:
         prev3 = (back >= 4) & (back <= 6)
         f = pd.DataFrame({
             "avg_days_late_last3": avg(l3), "avg_days_late_prev3": avg(prev3),
-            "max_days_late_last6": (late * l6).max(1), "split_count_last6": ((self.S <= t) & l6).sum(1),
+            "max_days_late_last6": (late * l6).max(1), "split_count_last6": (part & l6).sum(1),
             "days_past_due": dpd, "instalments_due": n})
         f["lateness_change"] = f.avg_days_late_last3 - f.avg_days_late_prev3
         active = (self.disb <= t) & ((self.last > t) | open_.any(1)) & (self.E > t)

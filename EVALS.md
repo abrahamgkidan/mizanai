@@ -59,8 +59,8 @@ Read lead time together with recall: it covers only the loans that were caught.
 
 | Measure | Simple rules | Reference model |
 |---|---|---|
-| precision | 0.57 | 0.61 |
-| recall_before_miss | 0.46 | 0.54 |
+| precision | 0.57 | 0.62 |
+| recall_before_miss | 0.46 | 0.53 |
 | recall_30d_before_miss | 0.33 | 0.45 |
 | median_days_before_miss | 53 | 75 |
 | ap_lift_over_rules | 0 | 0.18 |

@@ -23,9 +23,10 @@ if [ ! -f secrets/database_password ]; then
   printf 'postgresql://mizan:%s@db:5432/mizan' "$password" > secrets/database_url
 fi
 certificate() { # NAME DAYS HOSTS: a self-signed certificate
-  [ -f "secrets/$1_cert" ] || openssl req -batch -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days "$2" \
+  [ ! -f "secrets/$1_cert" ] || return 0
+  said=$(openssl req -batch -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days "$2" \
     -subj "/CN=MizanAI $1" -addext "subjectAltName=$3" -addext "keyUsage=critical,digitalSignature,keyCertSign" \
-    -keyout "secrets/$1_key" -out "secrets/$1_cert"
+    -keyout "secrets/$1_key" -out "secrets/$1_cert" 2>&1) || { echo "cannot make the $1 certificate: $said" >&2; exit 1; }
 }
 certificate database 3650 DNS:db
 host=$(hostname 2>/dev/null || true)

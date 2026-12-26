@@ -30,6 +30,17 @@ payments made since would look missed.
 Defective rows are set aside, never corrected. A loan that lost a row carries a warning on the list and on its page,
 because a payment that was left out can look like a missed one.
 
+## Check the audit log
+
+Every month, and after any incident, an auditor opens **Audit log**, enters the seal noted last time and presses *Check the
+log*. The check finds events that were changed, added or removed in the database. Write the new seal down **outside this
+server**, with the date. Without an earlier seal, a log put back to an older state cannot be told from a whole one.
+
+The same on the server: `docker compose run --rm tool audit verify --seal 1204-9f3a5c0e77b1d2aa`.
+
+Someone with full control of the server holds the key in `secrets/audit_key` and could rebuild the log. The noted seal
+shows that too, for events up to the seal.
+
 ## Useful commands
 
 Run these in the installation folder.

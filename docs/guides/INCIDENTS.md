@@ -12,6 +12,9 @@ Write down the time, what you saw and what you did. Never send loan data, logs o
 | An account is locked | It opens again after 15 minutes. If the person did not cause it, treat it as a possible attack. |
 | A lost laptop or a leaked password | Block the account: `docker compose exec db psql -U mizan -c "UPDATE app_user SET active = false WHERE username = 'NAME'"`. Their sessions end at once. Ask an auditor to read the audit log. |
 | Real borrower names or numbers in an export | Stop. Do not import. Delete the file from `exports/` and tell the data-protection officer. |
+| The audit log check fails | Treat it as an attack. Keep the server on, change nothing, make a backup, and call the bank's security team. A changed or lost `secrets/audit_key`, or a restored backup, gives the same message: check those first. |
+| *set MIZAN_AUDIT_KEY_FILE* | `secrets/audit_key` is missing or empty. Put it back from your copy. Do not make a new one: the old log would no longer fit. |
+| The browser warns about the certificate | It has expired or is not the bank's own. See INSTALL.md, step 6. |
 | The disk is full | Free space outside this folder first. Never delete the `mizan_database` volume. |
 
 **If data may have been seen by the wrong person,** run `docker compose stop web`, keep the server on, and call the

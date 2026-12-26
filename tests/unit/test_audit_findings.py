@@ -58,7 +58,7 @@ def test_signing_the_log_again_leaves_a_late_event(log, db_url):
         log,
         OPEN,
         "UPDATE audit_event SET actor = 'nobody' WHERE id = 3",
-        "DROP TABLE audit_head, monitoring",
+        "DROP TABLE audit_head, monitoring, backup",
         "ALTER TABLE audit_event DROP COLUMN mac, ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY",
         "UPDATE alembic_version SET version_num = '0002'",
     )

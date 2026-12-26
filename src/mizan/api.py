@@ -30,7 +30,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 
-from mizan import db, jobs, monitor, ops, review, security, trail
+from mizan import adoption, db, export, jobs, monitor, ops, review, security, trail
 from mizan.ingest import BadInput, Mapping, read_batch
 from mizan.security import User
 
@@ -75,6 +75,17 @@ class NewUser(BaseModel):
     password: str
     role: Literal["officer", "risk_lead", "auditor", "admin"]
     districts: list[Name] = []
+
+
+class Targets(BaseModel):
+    reviewed: float = Field(gt=0, le=1)
+    acted: float = Field(gt=0, le=1)
+    signed_by: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    signed_on: date
+
+
+Status = Literal["none", "keep_watching", "contact_borrower", "prepare_restructuring", "not_a_concern"]
+Month = Annotated[str | None, Query(pattern=r"^20\d\d-(0[1-9]|1[0-2])$")]
 
 
 def connection(request: Request) -> Iterator[sa.Connection]:
@@ -177,13 +188,33 @@ def password(body: PasswordChange, user: Anyone, c: Db, mizan_session: Annotated
 @r.get("/worklist")
 def get_worklist(
     user: Reader, c: Db, district: str | None = None, sector: str | None = None, product: str | None = None,
-    decision_status: Literal[
-        "none", "keep_watching", "contact_borrower", "prepare_restructuring", "not_a_concern"
-    ] | None = None,
+    decision_status: Status | None = None,
 ) -> dict[str, Any]:  # fmt: skip
     found = review.worklist(c, user, district, sector, product, decision_status)
     db.audit(c, user.username, "view", "weekly list", as_of=found["as_of"])
     return found
+
+
+def _file(name: str, kind: export.Format, body: bytes) -> Response:
+    head = {"Content-Disposition": f'attachment; filename="{name}.{kind}"'}
+    return Response(body, media_type=export.MEDIA[kind], headers=head)
+
+
+@r.get("/worklist/export")
+def export_worklist(
+    user: Reader, c: Db, format: export.Format, district: str | None = None, sector: str | None = None,
+    product: str | None = None, decision_status: Status | None = None,
+) -> Response:  # fmt: skip
+    found = review.worklist(c, user, district, sector, product, decision_status)
+    if found["as_of"] is None:
+        raise HTTPException(404, "there is no list yet")
+    filters = {"district": district, "sector": sector, "product": product, "decision_status": decision_status}
+    used = {k: v for k, v in filters.items() if v is not None}
+    body = export.make(format, export.weekly_list(found, used, user))
+    # Logged last: the audit log stays locked from here to the end of the request.
+    db.audit(c, user.username, "export", "weekly list", format=format, as_of=found["as_of"],
+             loans=len(found["items"]), **used)  # fmt: skip
+    return _file(f"mizan-weekly-list-{found['as_of']}", format, body)
 
 
 @r.get("/loans/{loan_id}")
@@ -215,6 +246,28 @@ def performance(user: LeadOrAuditor, c: Db) -> dict[str, Any]:
         raise HTTPException(404, "the active model has no back-test report")
     db.audit(c, user.username, "view", "performance report")
     return report
+
+
+@r.get("/reports/monthly")
+def monthly(user: LeadOrAuditor, c: Db, month: Month = None) -> dict[str, Any]:
+    found = adoption.monthly(c, month)
+    db.audit(c, user.username, "view", "monthly report", month=found["month"])
+    return found
+
+
+@r.get("/reports/monthly/export")
+def export_monthly(user: LeadOrAuditor, c: Db, format: export.Format, month: Month = None) -> Response:
+    found = adoption.monthly(c, month)
+    if found["counted_since"] is None:
+        raise HTTPException(404, "there is no list yet")
+    body = export.make(format, export.monthly(found, user))
+    db.audit(c, user.username, "export", "monthly report", format=format, month=found["month"])
+    return _file(f"mizan-monthly-report-{found['month']}", format, body)
+
+
+@r.post("/targets")
+def post_targets(body: Targets, user: Lead, c: Db) -> dict[str, Any]:
+    return adoption.set_targets(c, user.username, body.reviewed, body.acted, body.signed_by, body.signed_on)
 
 
 @r.get("/models")

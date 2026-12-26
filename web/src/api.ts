@@ -45,6 +45,20 @@ export interface Model {
   id: number; kind: string; status: "candidate" | "active" | "retired"; created_at: string; approved_by: string | null;
   metrics: { choice?: string; cutoff?: string }; backtest: Record<string, number> | null;
 }
+export interface Alert { check: string; message: string }
+interface Check { status: "ok" | "alert" | "not_measured"; note: string | null }
+export interface Monitoring {
+  as_of: string | null; run_id: number; model_id: number; alerts: Alert[];
+  inputs: Check & { loans?: number; limit?: number; items?: { name: string; shift: number; status: string }[] };
+  scores: Check & { shift?: number | null; limit?: number; flagged?: number; expected_flagged?: number | null };
+  freshness: Check & { last_record?: string | null; days_behind?: number | null; list_age_days: number };
+  accuracy: Check & {
+    from?: string | null; to?: string | null; flags?: number; correct_flags?: number; expected_precision?: number | null;
+    problem_loans?: number; caught?: number; expected_recall?: number | null;
+  };
+  model: Check & { active_id: number };
+  history: { as_of: string; run_id: number; alerts: number | null; score_shift: number | null }[];
+}
 export interface Batch {
   id: number; status: "accepted" | "rejected"; created_at: string; rows_total: number; rows_defective: number;
   defects: Record<string, number>; is_current: boolean;

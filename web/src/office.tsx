@@ -1,17 +1,22 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   ApiError, ROLES, date, get, moment, money, post, words,
-  type AuditCheck, type AuditItem, type Batch, type Model, type Report, type Role, type Side, type User,
+  type AuditCheck, type AuditItem, type Batch, type Report, type Role, type Side, type User,
 } from "./api";
 import { Page, Tag, Waiting, useLoad } from "./ui";
 
-const pct = (v: number | null | undefined) => (v == null ? "No cases" : `${Math.round(v * 100)}%`);
+export const pct = (v: number | null | undefined) => (v == null ? "No cases" : `${Math.round(v * 100)}%`);
 
 export function Results() {
-  const { data: r, error, reload } = useLoad<Report>("/reports/performance");
-  if (!r) return (
-    <Page title="Back-test results">{error?.status === 404 ? <div className="empty"><h2>No report yet</h2><p>The active model was registered without a back-test report.</p></div> : <Waiting error={error} reload={reload} />}</Page>
-  );
+  const { data, error, reload } = useLoad<Report>("/reports/performance");
+  return data ? <ReportPage title="Back-test results" report={data} /> : <NoReport error={error} reload={reload} />;
+}
+
+export function NoReport({ error, reload }: { error?: ApiError; reload: () => void }) {
+  return <Page title="Back-test results">{error?.status === 404 ? <div className="empty"><h2>No report yet</h2><p>This model was registered without a back-test report.</p></div> : <Waiting error={error} reload={reload} />}</Page>;
+}
+
+export function ReportPage({ title, report: r, children }: { title: string; report: Report; children?: ReactNode }) {
   const sides: Side[] = [r.model, r.rules_same_alerts, r.rules];
   const share = (k: string) => sides.map((s, i) => {
     const ci = s.ci95[k];
@@ -20,7 +25,7 @@ export function Results() {
   const days = (k: string) => sides.map((s, i) => <td key={i} className="n"><b>{s.counts[k].numerator ? `${Math.round(s.metrics[k]!)} days` : "None caught"}</b><small>{s.counts[k].numerator} loans</small></td>);
   const plain = (f: (s: Side) => number) => sides.map((s, i) => <td key={i} className="n"><b>{f(s)}</b></td>);
   return (
-    <Page title="Back-test results" aside={<p className="quiet">Weekly scores {date(r.period.from)} to {date(r.period.to)}, outcomes to {date(r.period.outcomes_to)}</p>}>
+    <Page title={title} aside={<p className="quiet">Weekly scores {date(r.period.from)} to {date(r.period.to)}, outcomes to {date(r.period.outcomes_to)}</p>}>
       <ul className="notes">{r.notes.map((n) => <li key={n}>{n}</li>)}</ul>
       <div className="scroll"><table className="compare">
         <thead><tr><th>Measure</th><th className="n">MizanAI</th><th className="n">Simple rules, same number of flags</th><th className="n">Simple rules, standard setting</th></tr></thead>
@@ -45,34 +50,7 @@ export function Results() {
         <div className="scroll"><table><thead><tr><th>Loan</th><th>First missed payment</th><th>Sector</th><th>Likely reason</th></tr></thead>
           <tbody>{r.missed_problem_loans.map((m) => <tr key={m.loan_id}><td>{m.loan_id}</td><td>{date(m.first_missed_payment)}</td><td>{words(m.sector)}</td><td>{m.likely_reason}</td></tr>)}</tbody></table></div>
       </details>
-    </Page>
-  );
-}
-
-export function Models({ user }: { user: User }) {
-  const { data, error, reload } = useLoad<Model[]>("/models");
-  const [ask, setAsk] = useState<{ id: number; act: "approve" | "rollback" } | null>(null);
-  const [fail, setFail] = useState("");
-  const act = async () => {
-    try { await post(`/models/${ask!.id}/${ask!.act}`); setFail(""); reload(); } catch (e) { setFail((e as Error).message); }
-    setAsk(null);
-  };
-  return (
-    <Page title="Models">
-      {fail && <p className="bad" role="alert">{fail}</p>}
-      {!data ? <Waiting error={error} reload={reload} /> : !data.length ? <div className="empty"><h2>No models yet</h2><p>Register a trained model on the server with <code>mizan model register</code>.</p></div> : (
-        <div className="scroll"><table>
-          <thead><tr><th>Model</th><th>Type</th><th>Status</th><th className="n">Correct flags</th><th className="n">Caught before the miss</th><th>Approved by</th>{user.role === "risk_lead" && <th><span className="sr">Action</span></th>}</tr></thead>
-          <tbody>{data.map((m) => (
-            <tr key={m.id}><td>{m.id}<small>Data to {m.metrics.cutoff ? date(m.metrics.cutoff) : "unknown"}</small></td><td>{m.kind === "rules" ? "Rules" : "Trained"}</td>
-              <td><Tag kind={m.status === "active" ? "good" : m.status === "candidate" ? "open" : "calm"}>{words(m.status)}</Tag></td>
-              <td className="n">{m.backtest ? pct(m.backtest.precision) : "No report"}</td><td className="n">{m.backtest ? pct(m.backtest.recall_before_miss) : "No report"}</td><td>{m.approved_by}</td>
-              {user.role === "risk_lead" && <td>{ask?.id === m.id ? (
-                <span className="confirm">{ask.act === "approve" ? "Make this model live?" : "Return to the earlier model?"}<button className="main" onClick={act}>{ask.act === "approve" ? "Approve model" : "Roll back"}</button><button className="plain" onClick={() => setAsk(null)}>Cancel</button></span>
-              ) : m.status === "candidate" ? <button onClick={() => setAsk({ id: m.id, act: "approve" })}>Approve</button> : m.status === "active" ? <button onClick={() => setAsk({ id: m.id, act: "rollback" })}>Roll back</button> : null}</td>}
-            </tr>
-          ))}</tbody></table></div>
-      )}
+      {children}
     </Page>
   );
 }

@@ -15,7 +15,8 @@ import numpy as np
 import pandas as pd
 import sqlalchemy as sa
 
-from mizan import db, runs
+from mizan import db, monitor, runs
+from mizan import report as reporting
 from mizan.dates import to_day, to_iso
 from mizan.model import SEED, Model, unpack
 from mizan.scoring import OUTPUT_COLUMNS, Scored, score_day
@@ -30,6 +31,10 @@ class Conflict(ValueError):
     """The request does not fit the current state."""
 
 
+class ModelChanged(Exception):
+    """Another model became active while this one was scoring."""
+
+
 # ---------- models ----------
 
 
@@ -39,8 +44,10 @@ def register_model(url: str, folder: str | Path, report: dict[str, Any] | None, 
     body = (folder / "model.pkl").read_bytes()
     unpack(body, meta, meta["sha256"])  # refuse a damaged file now rather than on scoring day
     record = json.loads((folder / "run.json").read_text(encoding="utf-8"))
-    if report and report.get("model_sha256") not in (None, meta["sha256"]):
-        raise ValueError("this report belongs to a different model")
+    if report is not None and report.get("model_sha256") != meta["sha256"]:
+        raise ValueError("this report was not made with this model")
+    if report is not None and not reporting.is_full(report):
+        raise ValueError("this file is not a full back-test report; make it with `mizan report`")
     with db.engine(url).begin() as c:
         seen = c.execute(sa.text("SELECT id FROM model_version WHERE sha256 = :s"), {"s": meta["sha256"]}).scalar()
         if seen is not None:
@@ -67,11 +74,14 @@ def register_model(url: str, folder: str | Path, report: dict[str, Any] | None, 
 
 def approve_model(c: sa.Connection, model_id: int, username: str) -> str:
     c.execute(sa.text("LOCK TABLE model_version IN SHARE ROW EXCLUSIVE MODE"))
-    status = c.execute(sa.text("SELECT status FROM model_version WHERE id = :i"), {"i": model_id}).scalar()
-    if status is None:
+    q = "SELECT status, report IS NOT NULL AS has_report FROM model_version WHERE id = :i"
+    model = c.execute(sa.text(q), {"i": model_id}).first()
+    if model is None:
         raise LookupError("no such model")
-    if status != "candidate":
-        raise Conflict(f"model is already {status}")
+    if model.status != "candidate":
+        raise Conflict(f"model is already {model.status}")
+    if not model.has_report:
+        raise Conflict("this model has no back-test report to approve; register it again with its report")
     old = c.execute(
         sa.text("UPDATE model_version SET status = 'retired' WHERE status = 'active' RETURNING id")
     ).scalar()  # fmt: skip
@@ -84,7 +94,8 @@ def approve_model(c: sa.Connection, model_id: int, username: str) -> str:
     return "active"
 
 
-def rollback_model(c: sa.Connection, model_id: int, username: str) -> str:
+def rollback_model(c: sa.Connection, model_id: int, username: str) -> tuple[str, str | None]:
+    """Returns the model's new status and the date of the list that will be scored again, if there is a list."""
     c.execute(sa.text("LOCK TABLE model_version IN SHARE ROW EXCLUSIVE MODE"))
     row = c.execute(sa.text("SELECT status, previous_id FROM model_version WHERE id = :i"), {"i": model_id}).first()
     if row is None:
@@ -96,7 +107,11 @@ def rollback_model(c: sa.Connection, model_id: int, username: str) -> str:
     c.execute(sa.text("UPDATE model_version SET status = 'retired' WHERE id = :i"), {"i": model_id})
     c.execute(sa.text("UPDATE model_version SET status = 'active' WHERE id = :i"), {"i": row.previous_id})
     db.audit(c, username, "model_rollback", f"model {model_id}", restored=row.previous_id)
-    return "retired"
+    shown = c.execute(sa.text("SELECT max(as_of) FROM scoring_run")).scalar()
+    if shown is None:
+        return "retired", None
+    enqueue(c, "score", {"as_of": shown.isoformat(), "actor": username})
+    return "retired", shown.isoformat()
 
 
 def load_model(c: sa.Connection, model_id: int) -> Model:
@@ -132,6 +147,22 @@ def check_date(as_of: str, recorded: Iterable[int], due: Iterable[int]) -> None:
 
 def run_weekly(url: str, as_of: str, actor: str = "system", batch_id: int | None = None) -> int:
     """Score the current batch with the active model. Asking again returns the finished run and shows it."""
+    for _ in range(3):
+        try:
+            return _run_weekly(url, as_of, actor, batch_id)
+        except ModelChanged:
+            log.info("the active model changed while scoring; starting again")
+    raise Conflict("the active model keeps changing; score again later")
+
+
+def _still_active(c: sa.Connection, model_id: int) -> None:
+    """Holds the model in place until this transaction ends, so a list is never shown from a model just rolled back."""
+    q = "SELECT 1 FROM model_version WHERE id = :i AND status = 'active' FOR SHARE"
+    if c.execute(sa.text(q), {"i": model_id}).scalar() is None:
+        raise ModelChanged
+
+
+def _run_weekly(url: str, as_of: str, actor: str, batch_id: int | None) -> int:
     with db.engine(url).connect() as c:
         batch = c.execute(sa.text("SELECT id, fingerprint FROM import_batch WHERE is_current")).first()
         model_id = c.execute(sa.text("SELECT id FROM model_version WHERE status = 'active'")).scalar()
@@ -147,11 +178,18 @@ def run_weekly(url: str, as_of: str, actor: str = "system", batch_id: int | None
     check_date(as_of, np.unique(book.p_recorded), book.due)
     if done is not None:
         with db.engine(url).begin() as c:
+            _still_active(c, model_id)
             c.execute(sa.text("UPDATE scoring_run SET chosen_at = clock_timestamp() WHERE id = :i"), {"i": done})
             db.audit(c, actor, "score", f"run {done}", as_of=as_of, repeated=True)
-        return done
-    scored = score_day(book, model, to_day(as_of))
-    return _save(url, scored, batch.id, batch.fingerprint, model_id, model, as_of, actor)
+    else:
+        scored = score_day(book, model, to_day(as_of))
+        done = _save(url, scored, batch.id, batch.fingerprint, model_id, model, as_of, actor)
+    try:
+        if found := monitor.check_run(url, done, book, model.info):
+            log.warning("run %s has %s monitoring alerts; see the Monitoring page", done, found)
+    except Exception as e:  # noqa: BLE001 - the list matters more; the page then says it was not checked
+        log.error("run %s could not be monitored: %s", done, type(e).__name__, exc_info=True)
+    return done
 
 
 def _existing(c: sa.Connection, batch_id: int, model_id: int, as_of: str) -> int | None:
@@ -173,6 +211,7 @@ def _save(
                       metrics, _digest(rows), SEED)  # fmt: skip
     with db.engine(url).begin() as c:
         c.execute(sa.text("SELECT pg_advisory_xact_lock(7302)"))
+        _still_active(c, model_id)
         if (done := _existing(c, batch_id, model_id, as_of)) is not None:
             return done
         run_id = int(

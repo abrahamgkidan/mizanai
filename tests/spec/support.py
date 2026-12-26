@@ -6,8 +6,10 @@ Written from SPEC.md and docs/contract.md only. The product (`mizan`) is importe
 from __future__ import annotations
 
 import csv
+import json
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pandas as pd
@@ -112,6 +114,39 @@ def visible(data, loan_id, as_of) -> dict[int, dict]:
             "state": "paid" if when else "part_paid" if len(q) else "unpaid" if r.due_date <= as_of else "upcoming",
         }
     return out
+
+
+def make_report(run_cli, data, model, out: Path, start, end, data_end) -> Path:
+    """Back-test `model` and write its report. Returns the path of report.json."""
+    csv_file = out / "p.csv"
+    ok(run_cli("backtest", "--data", data, "--from", start, "--to", end, "--model", model, "--out", csv_file))
+    ok(run_cli("report", "--data", data, "--backtest", csv_file, "--from", start, "--to", end, "--data-end", data_end, "--out", out / "r"))
+    return out / "r" / "report.json"
+
+
+def model_hash(model) -> str:
+    """What a report calls the model it is about."""
+    return json.loads((Path(model) / "model.json").read_text())["sha256"]
+
+
+def register(run_cli, env, model, report=None, approve_as=None, password=None):
+    """`mizan model register`; with `approve_as`, approved by that user, whose password goes to stdin."""
+    extra = ["--report", report] if report else []
+    if approve_as:
+        extra += ["--approve-as", approve_as, "--password-stdin"]
+        password = password or PASSWORDS[approve_as]
+    return run_cli("model", "register", "--model", model, *extra, env=env, input=password and password + "\n")
+
+
+def create_users(run_cli, env, roles=("officer", "risk_lead", "auditor", "admin")):
+    """One user per role, named after it."""
+
+    def create(role):
+        extra = ["--district", *OFFICER_DISTRICTS] if role == "officer" else []
+        ok(run_cli("user", "create", "--username", role, "--role", role, *extra, "--password-stdin", env=env, input=PASSWORDS[role] + "\n"))
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(create, roles))
 
 
 class Bank:

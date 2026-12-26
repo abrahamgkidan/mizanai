@@ -30,7 +30,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 
-from mizan import db, jobs, review, security, trail
+from mizan import db, jobs, monitor, review, security, trail
 from mizan.ingest import BadInput, Mapping, read_batch
 from mizan.security import User
 
@@ -223,6 +223,15 @@ def models(user: LeadOrAuditor, c: Db) -> list[dict[str, Any]]:
     return [{**m._mapping, "created_at": m.created_at.isoformat()} for m in c.execute(q)]
 
 
+@r.get("/models/{model_id}/report")
+def model_report(model_id: int, user: LeadOrAuditor, c: Db) -> dict[str, Any]:
+    report = c.execute(sa.text("SELECT report FROM model_version WHERE id = :i"), {"i": model_id}).scalar()
+    if report is None:
+        raise HTTPException(404, "that model has no back-test report")
+    db.audit(c, user.username, "view", f"report of model {model_id}")
+    return report
+
+
 @r.post("/models/{model_id}/approve")
 def approve(model_id: int, user: Lead, c: Db) -> dict[str, Any]:
     return {"id": model_id, "status": jobs.approve_model(c, model_id, user.username)}
@@ -230,7 +239,13 @@ def approve(model_id: int, user: Lead, c: Db) -> dict[str, Any]:
 
 @r.post("/models/{model_id}/rollback")
 def rollback(model_id: int, user: Lead, c: Db) -> dict[str, Any]:
-    return {"id": model_id, "status": jobs.rollback_model(c, model_id, user.username)}
+    status, rescoring = jobs.rollback_model(c, model_id, user.username)
+    return {"id": model_id, "status": status, "rescoring": rescoring}
+
+
+@r.get("/monitoring")
+def monitoring(user: LeadOrAuditor, c: Db) -> dict[str, Any]:
+    return monitor.latest(c)
 
 
 _BATCH = (

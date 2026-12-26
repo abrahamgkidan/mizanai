@@ -91,7 +91,11 @@ def train(a: argparse.Namespace) -> None:
     model.info |= {"data_fingerprint": batch.fingerprint, "loans_left_out": len(batch.set_aside)}
     digest = save_model(model, a.model)
     conf = {**dataclasses.asdict(settings), "mode": a.mode, "cutoff": a.cutoff}
-    metrics = {**model.info, "kind": model.kind, "threshold": model.threshold}
+    metrics = {
+        **{k: v for k, v in model.info.items() if k != "reference"},
+        "kind": model.kind,
+        "threshold": model.threshold,
+    }
     runs.write(Path(a.model) / "run.json", runs.record("train", batch.fingerprint, conf, metrics, digest, SEED))
     print(f"{model.kind} model, threshold {model.threshold:.3f}: {model.info.get('choice')}")
 

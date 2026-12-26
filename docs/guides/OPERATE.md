@@ -83,11 +83,33 @@ days again.
 
 ## Models
 
-The credit-risk lead approves a model on **Models**. *Roll back* returns to the model that was active before it.
-**The list does not change by itself.** Run `weekly --as-of DATE` with the date of the latest list; the list then shows the
-restored model's scores.
+The credit-risk lead opens the model's report on **Models** and approves it there. A model without a report cannot be
+approved. The next scoring run uses the new model.
+
+*Roll back* returns to the model that was active before it. The newest list is then scored again with that model, which
+takes about a minute. If it does not happen, **Weekly list** and **Monitoring** show an alert that says what to run.
+
+## Monitoring
+
+Every scoring run is checked. An alert shows on **Weekly list** for the credit-risk lead and the auditor; **Monitoring** has
+the details. `docker compose run --rm tool monitor` prints the same and exits with 1 on an alert, for the bank's own
+monitoring tools.
+
+| Alert | What it means and what to do |
+|---|---|
+| Inputs or scores have moved | The loans no longer look like those the model learned from. First check the export: a changed code, a missing file, late recording. If the change is real, train a new model on recent data. |
+| Far more or fewer flags than expected | The same. Until it is explained, treat the ranking with care. |
+| The data is old | Import this week's export. |
+| Past flags were right less often than the report says | Train and approve a new model, or roll back. |
+
+- *Not measured* is not good news; it means nobody knows. Fewer than 120 scored loans are too few to compare.
+- Keep finished, restructured and written-off loans in the weekly export. Without them nobody can tell whether past flags
+  were right.
+- Whether a flag was right is known only 270 days later. In the first nine months this check says *Not measured*. Scoring
+  past weeks with `weekly --weeks` helps only if the model's training cut-off is more than 270 days ago.
+- A model trained before this version cannot be compared. Train and approve a new one.
 
 ## Not in this release
 
-No drift monitoring, no alert when a job fails, no single sign-on.
+No alert when a job fails, no single sign-on.
 These come later in R2. Until then, look at **Imports** after each run.

@@ -32,10 +32,18 @@ def as_known(src, out, day):
     return out
 
 
+def full_report(sha):
+    side = {"metrics": {"precision": 0.5, "recall_before_miss": 0.5}, "counts": {}, "ci95": {}}
+    period = {"from": "2024-01-01", "to": "2025-03-31", "outcomes_to": "2025-12-31"}
+    return {"model_sha256": sha, "period": period, "model": side, "rules": side, "rules_same_alerts": side,
+            "segments": {}, "notes": [], "missed_problem_loans": []}  # fmt: skip
+
+
 def add_model(url, tmp, threshold, note=""):
     save_model(Model("rules", threshold, info={"note": note}), tmp)
     (tmp / "run.json").write_text(json.dumps({"metrics": {}}))
-    return jobs.register_model(url, tmp, None, "test")
+    sha = json.loads((tmp / "model.json").read_text())["sha256"]
+    return jobs.register_model(url, tmp, full_report(sha), "test")
 
 
 @pytest.fixture(scope="module")

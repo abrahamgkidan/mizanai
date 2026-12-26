@@ -4,6 +4,7 @@ import {
   type Decision, type DecisionEntry, type LoanPage, type User, type Worklist,
 } from "./api";
 import { Lateness, ScoreHistory } from "./charts";
+import { AlertLine } from "./models";
 import { Link, Page, Tag, Waiting, useLoad } from "./ui";
 
 // Filters outlive a visit to a loan page, so an officer returns to the same list.
@@ -35,6 +36,7 @@ export function List({ user }: { user: User }) {
   const listed = all && all.total_flagged - all.left_off - all.hidden.count;
   return (
     <Page title="Weekly list" aside={<p className="quiet">Records as of {date(w.as_of)}</p>}>
+      {user.role !== "officer" && <AlertLine />}
       <div className="filters">
         {pick("district", "District")}{pick("sector", "Sector")}{pick("product", "Product")}
         <label>Decision

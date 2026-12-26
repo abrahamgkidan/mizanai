@@ -76,7 +76,7 @@ The credit-risk lead reads the report. A model goes live only with their approva
 docker compose run --rm tool model register --model /work/model --report /work/report/report.json
 ```
 
-The lead signs in, opens **Models** and approves it. Then:
+The lead signs in, opens **Models**, reads the report and approves it at the foot of that page. Then:
 
 ```
 docker compose run --rm tool import --data /exports

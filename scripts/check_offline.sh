@@ -28,8 +28,9 @@ for u in "lead risk_lead" "officer officer --district D01 D02 D03 D04 D05 D06"; 
   echo "offline-check-$name" | run user create --username "$name" --password-stdin --role "$@"
 done
 run import --data /exports
-run model register --model /work/model --report /work/report/report.json --approve-as lead
+echo offline-check-lead | run model register --model /work/model --report /work/report/report.json --approve-as lead --password-stdin
 run weekly --as-of 2025-03-31 --weeks 2
 run reproduce --run 1
+run monitor || echo "An alert is right here: the sample list is old."
 echo "Remove this test installation now (docker compose down -v): its passwords are public."
 echo "PASS: full weekly run with no outbound network"

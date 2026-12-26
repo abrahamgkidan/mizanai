@@ -12,7 +12,7 @@ from contextlib import contextmanager, suppress
 import pytest
 import sqlalchemy as sa
 
-from .support import PASSWORDS, POST, T, Bank, ok, review_book, upload
+from .support import PASSWORDS, POST, T, Bank, ok, register, review_book, upload
 
 KEY = "MIZAN_AUDIT_KEY"
 SEAL = re.compile(r"\b\d+-[0-9a-f]{16}\b")
@@ -115,7 +115,6 @@ def _sign_out(b):
 
 
 def _report(b):
-    b.sql("""UPDATE model_version SET report = '{"made_by": "test"}' WHERE status = 'active'""")
     b.get("auditor", "/reports/performance")
 
 
@@ -176,11 +175,9 @@ KINDS = {
 
 
 @pytest.fixture(scope="module")
-def candidate(bank, run_cli, train_dir, tmp_path_factory):
+def candidate(bank, run_cli, second_model):
     """A second model waiting for approval."""
-    out = tmp_path_factory.mktemp("second") / "model"
-    ok(run_cli("train", "--data", train_dir, "--cutoff", "2023-11-30", "--model", out, "--mode", "rules"))
-    ok(run_cli("model", "register", "--model", out, env={"MIZAN_DATABASE_URL": bank.db_url}))
+    ok(register(run_cli, {"MIZAN_DATABASE_URL": bank.db_url}, *second_model))
     assert len(bank.get("risk_lead", "/models")) == 2
 
 

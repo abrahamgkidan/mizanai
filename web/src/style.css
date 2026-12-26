@@ -104,3 +104,7 @@ line.grid { display: inline; stroke: #e7ecea; } .axis { stroke: #a9b6b2; } .cros
 p.limit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; margin: 0 0 18px; }
 form.limit { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 0 0 18px; }
 .notice.calm { background: var(--wash); }
+.attention { max-width: 1184px; margin: 18px auto 0; } .attention > div { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
+.attention p { margin: 4px 0; } .attention small { color: var(--soft); white-space: nowrap; } .attention button { flex: none; }
+@media (max-width: 1240px) { .attention { margin: 18px 28px 0; } }
+@media (max-width: 860px) { .attention { margin: 14px 16px 0; } }

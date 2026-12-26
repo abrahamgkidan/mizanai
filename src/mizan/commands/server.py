@@ -12,7 +12,7 @@ from typing import Any
 
 import sqlalchemy as sa
 
-from mizan import db, jobs, logs, monitor, security, trail
+from mizan import db, jobs, logs, monitor, ops, security, trail
 from mizan.commands.offline import add_data, iso_date, open_batch
 
 ACTOR = "command line"
@@ -22,6 +22,9 @@ def register(sub: Any) -> None:
     p = sub.add_parser("db", help="database maintenance")
     s = p.add_subparsers(dest="action", required=True)
     s.add_parser("upgrade").set_defaults(run=lambda a: db.upgrade(db.url_from_env()))
+    s = s.add_parser("restored", help="finish a restore; restore.sh runs this")
+    s.add_argument("--file", required=True)
+    s.set_defaults(run=db_restored)
 
     p = sub.add_parser("user", help="manage accounts")
     actions = p.add_subparsers(dest="action", required=True)
@@ -54,6 +57,15 @@ def register(sub: Any) -> None:
     p.set_defaults(run=weekly)
 
     sub.add_parser("monitor", help="is the model still sound? exit 1 on an alert").set_defaults(run=monitoring)
+
+    sub.add_parser("status", help="failed jobs, a stuck queue, old backups; exit 1 on an alert").set_defaults(
+        run=status
+    )
+
+    p = sub.add_parser("job", help="queued work")
+    s = p.add_subparsers(dest="action", required=True).add_parser("retry", help="run a failed job again")
+    s.add_argument("--id", type=int, required=True)
+    s.set_defaults(run=job_retry)
 
     p = sub.add_parser("reproduce", help="score a past run again and compare")
     p.add_argument("--run", dest="run_id", type=int, required=True)
@@ -153,6 +165,33 @@ def monitoring(a: argparse.Namespace) -> int:
     for x in found["alerts"]:
         print(f"ALERT {x['check']}: {x['message']}")
     return 1 if found["alerts"] else 0
+
+
+def status(a: argparse.Namespace) -> int:
+    with db.engine(db.url_from_env()).connect() as c:
+        found = ops.alerts(c)
+    for x in found:
+        again = f" Run it again with: job retry --id {x['job_id']}" if x["job_id"] else ""
+        print(f"ALERT {x['kind']}: {x['message']}{again}")
+    if not found:
+        print("no failed jobs, and the backups are up to date")
+    return 1 if found else 0
+
+
+def job_retry(a: argparse.Namespace) -> int:
+    with db.engine(db.url_from_env()).begin() as c:
+        try:
+            ops.retry(c, a.id, ACTOR)
+        except LookupError as e:
+            raise ValueError(str(e)) from None
+    print(f"job {a.id} is queued again")
+    return 0
+
+
+def db_restored(a: argparse.Namespace) -> int:
+    with db.engine(db.url_from_env()).begin() as c:
+        ops.restored(c, a.file, ACTOR)
+    return 0
 
 
 def reproduce(a: argparse.Namespace) -> int:

@@ -283,7 +283,7 @@ def run_pending(url: str) -> int:
                 error = str(e) if ours else type(e).__name__
                 log.error("job %s failed: %s", job.id, error, exc_info=not ours)
             c.execute(
-                sa.text("UPDATE job SET status = :s, error = :e, finished_at = now() WHERE id = :i"),
+                sa.text("UPDATE job SET status = :s, error = :e, finished_at = clock_timestamp() WHERE id = :i"),
                 {"s": "failed" if error else "done", "e": error, "i": job.id},
             )
 

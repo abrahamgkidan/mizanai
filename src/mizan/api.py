@@ -30,7 +30,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 
-from mizan import db, jobs, monitor, review, security, trail
+from mizan import db, jobs, monitor, ops, review, security, trail
 from mizan.ingest import BadInput, Mapping, read_batch
 from mizan.security import User
 
@@ -95,7 +95,8 @@ def same_site(x_mizan_request: Annotated[str | None, Header()] = None) -> None:
 def signed_in(request: Request, mizan_session: Annotated[str | None, Cookie()] = None) -> User:
     # Its own transaction, so the session clock advances even when the request itself fails.
     with db.engine(request.app.state.url).begin() as c:
-        user = security.user_for(c, mizan_session) if mizan_session else None
+        by_hand = request.url.path != "/api/alerts"  # every administrator page asks for these by itself
+        user = security.user_for(c, mizan_session, by_hand) if mizan_session else None
     if user is None:
         raise HTTPException(401, "sign in first")
     if request.method != "GET":
@@ -241,6 +242,16 @@ def approve(model_id: int, user: Lead, c: Db) -> dict[str, Any]:
 def rollback(model_id: int, user: Lead, c: Db) -> dict[str, Any]:
     status, rescoring = jobs.rollback_model(c, model_id, user.username)
     return {"id": model_id, "status": status, "rescoring": rescoring}
+
+
+@r.get("/alerts")
+def alerts(user: Admin, c: Db) -> dict[str, Any]:
+    return {"items": ops.alerts(c)}
+
+
+@r.post("/jobs/{job_id}/retry")
+def retry(job_id: int, user: Admin, c: Db) -> dict[str, Any]:
+    return ops.retry(c, job_id, user.username)
 
 
 @r.get("/monitoring")

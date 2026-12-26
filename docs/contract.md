@@ -209,23 +209,28 @@ has null there, and scoring it again checks it. No loan or borrower ID appears.
 `kind` is one of these. `job_id` is null except for `job`. `since` is null when there never was a backup.
 
 - **`job`**: one for each failed job that still matters. `message` holds the date to be scored and the error. A failure stops
-  mattering when its date has been scored since, by whatever means, or when its batch is no longer the current one.
+  mattering when its date has since been scored from the current batch, by whatever means, or when its batch is no longer the current one. `since` is
+  when it failed. The rescoring after a rollback belongs to no batch.
 - **`queue`**: one when a job has waited over 15 minutes, because the worker is stopped or keeps failing. `since` is when
   the oldest was queued.
 - **`backup`**: one when the last good backup started over 20 hours ago or there is none, or when the last attempt failed.
   `since` is the start of the last good backup.
 
+Pages ask for `/alerts` by themselves, so it does not extend a session: 30 idle minutes still end it.
+
 No message holds a loan ID, borrower ID or password. MizanAI makes no outbound connection, so it sends no mail; the bank's own
 monitoring can run `mizan status`.
 
-**Running a job again.** A retry puts the same job back in the queue and writes `retry_job` to the audit log. Of several
+**Running a job again.** A retry puts the same job back in the queue, where its waiting time starts again, and writes `retry_job` to the audit log. Of several
 retries at once, one succeeds and the others get 409. Scoring a date again never makes a second run for the same batch,
 model and date. A job cut short by a crash goes back to the queue by itself, and leaves nothing half done.
 
-**Backups.** The `backup` service writes an encrypted dump of the whole database to `backups/` at the start and then every
-12 hours, reads it back in full, and only then counts it. It records each attempt in the table `backup (id, started_at,
-finished_at, file, bytes, error)`; `error` is null for a good one. A failed attempt is repeated after 10 minutes. Files over
-14 days old are deleted, but only after a good backup. `restore.sh FILE` restores one, on the same server or a new one, and
+**Backups.** The `backup` service writes an encrypted dump of the whole database to `backups/` whenever the last
+good one is over 12 hours old, reads it back in full, and only then counts it. It records each attempt in the table `backup (id, started_at,
+finished_at, file, bytes, error)`; `error` is null for a good one. The row is
+written when the attempt ends; one that was killed leaves none. A failed attempt is repeated after 10 minutes. After a
+good backup, files that this database made over 14 days ago are deleted, but never its newest three, nor any other file.
+A database without accounts is not backed up. `restore.sh FILE` restores one, on the same server or a new one, and
 keeps the database it replaces.
 
 **Targets**, on 4 vCPU and 16 GB: at most 24 hours of data lost, a restore within 4 hours, 10,000 loans scored within 10

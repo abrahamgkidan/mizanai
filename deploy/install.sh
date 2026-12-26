@@ -7,21 +7,38 @@ cd "$(dirname "$0")"
 [ ! -e compose.override.yaml ] && [ ! -e compose.override.yml ] || { echo "Unexpected override file. Stopping." >&2; exit 1; }
 
 docker load -q -i images.tar
+# Each secret is made once. An upgrade adds only those that are missing.
+umask 077
+mkdir -p secrets
 if [ ! -f secrets/database_password ]; then
-  umask 077
-  mkdir -p secrets
   password=$(openssl rand -hex 24)
   printf '%s' "$password" > secrets/database_password
   printf 'postgresql://mizan:%s@db:5432/mizan' "$password" > secrets/database_url
-  umask 022
 fi
+certificate() { # NAME DAYS HOSTS: a self-signed certificate
+  [ -f "secrets/$1_cert" ] || openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days "$2" \
+    -subj "/CN=MizanAI $1" -addext "subjectAltName=$3" -addext "keyUsage=critical,digitalSignature,keyCertSign" \
+    -keyout "secrets/$1_key" -out "secrets/$1_cert" 2>/dev/null
+}
+certificate database 3650 DNS:db
+certificate web 825 "DNS:localhost,DNS:$(hostname),IP:127.0.0.1"
+[ -f secrets/audit_key ] || openssl rand -hex 32 > secrets/audit_key
+umask 022
 # The folder stays closed to other accounts on this server; inside the containers the app user can read its secret.
 chmod 700 secrets
-chmod 444 secrets/database_password secrets/database_url
+chmod 444 secrets/*
 mkdir -p exports work
 chown 10001 work 2>/dev/null || chmod 777 work
 
-docker compose up -d db --wait
+encrypted() { # is this folder on a dm-crypt (LUKS) disk?
+  from=$(findmnt -no SOURCE -T "$1" 2>/dev/null) && lsblk -nso TYPE "${from%%\[*}" 2>/dev/null | grep -q crypt
+}
+for folder in "$(docker info -f '{{.DockerRootDir}}')" "$PWD"; do
+  encrypted "$folder" || echo "WARNING: $folder does not seem to be on an encrypted disk. Load no real data before you read INSTALL.md, 'Encrypt the disk'." >&2
+done
+
+# Recreated, so that they read the files now in secrets/.
+docker compose up -d --force-recreate db --wait
 docker compose run --rm tool db upgrade
-docker compose up -d --wait web worker
-echo "MizanAI is running at http://${MIZAN_LISTEN:-127.0.0.1:8000}"
+docker compose up -d --force-recreate --wait web worker
+echo "MizanAI is running at https://${MIZAN_LISTEN:-127.0.0.1:8000}"

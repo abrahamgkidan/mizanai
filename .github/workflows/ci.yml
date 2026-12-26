@@ -108,7 +108,14 @@ jobs:
       - name: Browser test (E-REV-01)
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
-          BASE_URL=http://127.0.0.1:8000 OFFICER=officer PASSWORD=offline-check-officer node tests/browser/review.mjs
+          BASE_URL=https://127.0.0.1:8000 OFFICER=officer PASSWORD=offline-check-officer node tests/browser/review.mjs
+      - name: Logs hold no loan data or passwords (E-SEC-03)
+        run: |
+          cd "$RUNNER_TEMP"/server/mizan-*
+          docker compose logs --no-color > "$RUNNER_TEMP/logs.txt"
+          [ -s "$RUNNER_TEMP/logs.txt" ]
+          if grep -nE '[LB][0-9]{5}|offline-check-' "$RUNNER_TEMP/logs.txt"; then exit 1; fi
+          docker compose run --rm -T tool audit verify
 
   scan:
     runs-on: ubuntu-latest

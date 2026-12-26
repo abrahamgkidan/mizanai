@@ -16,7 +16,8 @@ Exit code 0 is success, 2 is bad input or a rejected batch, 1 is any other failu
 | `mizan db upgrade` | Creates or migrates the database at `MIZAN_DATABASE_URL`. |
 | `mizan user create --username U --role ROLE [--district D01 ...] --password-stdin` | |
 | `mizan import --data DIR [--mapping FILE] [--defects FILE]` | Loads a batch into the database. Exit 2 when rejected. |
-| `mizan model register --model DIR [--report FILE] [--approve-as USER]` | Stores a model as a candidate. Only a credit-risk lead can be named in `--approve-as`. |
+| `mizan model register --model DIR [--report FILE] [--approve-as USER --password-stdin]` | Stores a model as a candidate. A report that names no model, or another one, is refused. With `--approve-as`, the credit-risk lead named approves it with their own password, read from stdin; a wrong password counts towards the lock. If approval fails, the model stays a candidate and the exit code is 1. |
+| `mizan monitor` | Prints the latest monitoring result. Exit 0 when there is no alert, 1 when there is one or nothing has been scored. |
 | `mizan weekly --as-of DATE [--weeks N]` | Scores the current batch with the active model, for N weeks ending on DATE. |
 | `mizan reproduce --run ID` | Rescores a past run; exit 1 if any score differs. |
 | `mizan user block --username U` | Closes an account and ends its sessions. |
@@ -71,8 +72,10 @@ Roles: `officer`, `risk_lead`, `auditor`, `admin`.
 | `POST /loans/{loan_id}/decisions` | `{decision, note, corrects_id?, run_id?}` | 201 with the decision entry. `run_id` is the one the loan page gave; 409 if the loan has been scored again since |
 | `POST /capacity` | `{capacity}`, a whole number from 1 to 10,000 | `{capacity}`; risk lead only; written to the audit log as `set_capacity` |
 | `GET /reports/performance` | | `report.json` of the active model; 404 if there is none |
-| `GET /models` | | list of `{id, kind, status, created_at, approved_by, metrics}`; risk lead and auditor |
-| `POST /models/{id}/approve`, `POST /models/{id}/rollback` | | `{id, status}`. Rollback on the active model makes the previously active one active again; 409 if there is none |
+| `GET /models` | | list of `{id, kind, status, created_at, approved_by, metrics, backtest}`; risk lead and auditor. `backtest` is null when the model has no report |
+| `GET /models/{id}/report` | | that model's `report.json`, whatever its status; risk lead and auditor; 404 if there is none |
+| `GET /monitoring` | | see Monitoring; risk lead and auditor |
+| `POST /models/{id}/approve`, `POST /models/{id}/rollback` | | `{id, status}`. See Models |
 | `GET /imports` | | `{items: [{id, status, created_at, rows_total, rows_defective, defects, is_current, scoring}]}`. `scoring` is `{as_of, status, error}` of the scoring job, or null |
 | `POST /imports` | multipart: files `loans`, `schedule`, `payments`, `events`, `watchlist`; form `as_of` | 201 new batch, 200 same content seen before, 422 rejected. Body is the batch item. An accepted new batch queues scoring at `as_of`. An `as_of` in the future, or one where many instalments have fallen due since the last recorded payment, is refused with 409 and nothing is stored |
 | `GET /imports/{id}/defects.csv` | | CSV `table,line,codes`; admin |
@@ -134,6 +137,48 @@ district, sector and product filters, like `insufficient_history`, and `count` i
 
 `state` is `paid`, `part_paid`, `unpaid` or `upcoming`. The timeline shows only what was recorded by `as_of`.
 `hidden_until` is set only while the loan is hidden. Decisions are listed newest first. `score` is null when history is insufficient.
+
+## Models (MLO-04, MLO-05)
+
+A model becomes active only when a credit-risk lead approves it, and only if it has a back-test report; otherwise 409.
+The approved model is used from the next scoring run.
+
+Rollback on the active model retires it and makes the previously active one active again; 409 if there is none. If a list
+exists, scoring of its date with the restored model is queued at once, so the worker brings the list back without a command.
+The response also has `rescoring`, that date, or null.
+
+## Monitoring (MLO-03)
+
+Each scoring run is checked when it is made. The model carries what it saw in its validation period (`info.reference` in
+`model.json`), and the run is compared with that. A failure in monitoring never stops the list.
+
+`GET /monitoring` describes the newest list:
+
+```json
+{"as_of": "2025-03-31", "run_id": 12, "model_id": 2, "alerts": [{"check": "inputs", "message": "..."}],
+ "inputs": {"status": "alert", "loans": 1590, "limit": 0.25, "items": [{"name": "avg_days_late_last3", "shift": 0.41, "status": "alert"}], "note": null},
+ "scores": {"status": "ok", "loans": 1590, "limit": 0.25, "shift": 0.02, "flagged": 25, "expected_flagged": 29.4, "note": null},
+ "freshness": {"status": "ok", "last_record": "2025-03-30", "days_behind": 1, "list_age_days": 3, "note": null},
+ "accuracy": {"status": "ok", "from": "2023-07-10", "to": "2024-07-01", "flags": 60, "correct_flags": 38,
+              "expected_precision": 0.61, "problem_loans": 80, "caught": 45, "expected_recall": 0.52, "note": null},
+ "history": [{"as_of": "2025-03-31", "run_id": 12, "alerts": 1, "score_shift": 0.02}]}
+```
+
+Before the first run `as_of` and the four checks are null, `alerts` and `history` are empty. `status` is `ok`, `alert` or
+`not_measured`; `note` then says why. `alerts` has at least one entry for each check whose status is `alert`, and none
+for the others. `history` has the shown run of each date, newest first, up to 52. No loan or borrower ID appears.
+
+- **Inputs.** For each input the population stability index against the reference, over the scored loans. Alert at 0.25 or
+  more. Not measured below 100 scored loans, or for a model without a reference. Inputs that grow only because loans get
+  older (instalments due, days since the last due date) are left out.
+- **Scores.** The same index for the scores. Also an alert when flags are over three times, or under a third of, what the
+  reference leads to, and differ from it by 10 or more.
+- **Freshness.** Alert when the newest payment record known by `as_of` is over 7 days older than `as_of` and 5 or more
+  instalments fell due since; or when `as_of` is over 10 days ago by today's date.
+- **Accuracy.** Flags this model made in the list of each date, judged by the SPEC section 5 definitions once 270 days have
+  passed (180 to miss, 90 to become a problem), over the latest 365 days of such lists after the model's training cut-off.
+  Alert when precision, or the share of problem loans flagged before the miss, is below the approved report's figure by
+  more than chance explains (99% interval). Each needs 20 cases; not measured if there are fewer flags.
 
 ## Audit log (SEC-05)
 

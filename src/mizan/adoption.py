@@ -125,7 +125,7 @@ def _flags(c: sa.Connection, decisions: Decisions) -> tuple[list[Any], list[Flag
             before = seen.get(loan)
             if before is None or (last.as_of - before).days > QUIET_DAYS:  # as in `evaluate`
                 start = next(m.made_at for m in same_day if loan in loans[m.id])
-                flags.append(Flag(loan, district, start, since or start))
+                flags.append(Flag(loan, district, start, since or same_day[0].made_at))
             seen[loan] = last.as_of
         since = last.made_at
     return counted, flags

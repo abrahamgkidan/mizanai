@@ -57,3 +57,20 @@ def test_decisions_that_count(rows, expected):
 
 def test_months_run_back_over_the_new_year():
     assert adoption._months(dt.date(2025, 11, 30), dt.date(2026, 2, 1)) == ["2026-02", "2026-01", "2025-12", "2025-11"]
+
+
+def test_reviews_on_the_very_first_day_count():
+    """The limit is raised after the first list, the new loan is reviewed, and the list is made again that day."""
+
+    def on(i, hours, loan):
+        return Row(id=i, made_at=START + dt.timedelta(hours=hours), baseline=False, as_of=START.date(),
+                   loan_id=loan, district="D1")  # fmt: skip
+
+    class Lists:
+        def execute(self, _):
+            return [on(1, 0, "L1"), on(2, 3, "L1"), on(2, 3, "L2")]
+
+    decisions = {"L2": [(START + dt.timedelta(hours=1), "contact_borrower")]}
+    _, flags = adoption._flags(Lists(), decisions)
+    adoption._judge(flags, decisions)
+    assert {f.loan_id: f.acted for f in flags} == {"L1": False, "L2": True}

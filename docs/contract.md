@@ -74,6 +74,10 @@ Roles: `officer`, `risk_lead`, `auditor`, `admin`.
 | `GET /loans/{loan_id}` | | see below |
 | `POST /loans/{loan_id}/decisions` | `{decision, note, corrects_id?, run_id?}` | 201 with the decision entry. `run_id` is the one the loan page gave; 409 if the loan has been scored again since |
 | `POST /capacity` | `{capacity}`, a whole number from 1 to 10,000 | `{capacity}`; risk lead only; written to the audit log as `set_capacity` |
+| `GET /worklist/export` | `format` (`pdf` or `xlsx`), and the filters of `GET /worklist` | the file; same roles and districts as `GET /worklist`. See Exports |
+| `GET /reports/monthly` | `month` (`2025-03`; the current month if left out) | see Monthly report; risk lead and auditor; 422 for a month in the future |
+| `GET /reports/monthly/export` | `format`, `month` | the file; risk lead and auditor. See Exports |
+| `POST /targets` | `{reviewed, acted, signed_by, signed_on}`: two shares above 0 and up to 1, who signed for the lender (up to 200 characters), and the date | the same; risk lead only; 422 for a date in the future; written to the audit log as `set_targets` |
 | `GET /reports/performance` | | `report.json` of the active model; 404 if there is none |
 | `GET /models` | | list of `{id, kind, status, created_at, approved_by, metrics, backtest}`; risk lead and auditor. `backtest` is null when the model has no report |
 | `GET /models/{id}/report` | | that model's `report.json`, whatever its status; risk lead and auditor; 404 if there is none |
@@ -142,6 +146,63 @@ district, sector and product filters, like `insufficient_history`, and `count` i
 
 `state` is `paid`, `part_paid`, `unpaid` or `upcoming`. The timeline shows only what was recorded by `as_of`.
 `hidden_until` is set only while the loan is hidden. Decisions are listed newest first. `score` is null when history is insufficient.
+
+## Monthly report (RPT-04)
+
+How the weekly list was used, by the month in which each flag was first shown. Days and months are those of Ethiopia.
+
+```json
+{"month": "2025-03", "from": "2025-03-01", "to": "2025-03-31", "counted_since": "2025-02-10", "months": ["2025-03", "2025-02"],
+ "lists": [{"as_of": "2025-03-03", "made_at": "2025-03-04T06:10:00+00:00", "listed": 50}],
+ "flags": 23,
+ "reviewed": {"days": 7, "done": 15, "of": 20, "share": 0.75, "waiting": 3, "target": 0.7, "status": "met"},
+ "acted": {"days": 14, "done": 4, "of": 18, "share": 0.2222, "waiting": 5, "target": 0.25, "status": "below"},
+ "districts": [{"district": "D01", "flags": 4, "reviewed": {"done": 3, "of": 4, "share": 0.75, "waiting": 0},
+                "acted": {"done": 1, "of": 3, "share": 0.3333, "waiting": 1}}],
+ "targets": {"reviewed": 0.7, "acted": 0.25, "signed_by": null, "signed_on": null, "set_by": null},
+ "notes": ["..."]}
+```
+
+- **Lists.** Each time a list for the newest date is made, the loans on it are kept: flagged, within the review limit and
+  not hidden at that moment. Of several made on one day the last one counts, together with any loan that was on an earlier
+  one and got a decision between the two: the review may be what took it off. `listed` is the number on the last one.
+  Scoring an older date makes no such list.
+- **Flag.** A loan's first appearance on a counted list after 90 days without one, by list date, as in SPEC section 5. It
+  starts when the loan was first listed that day. A loan that stays on the list for ten weeks is one flag. Its district is
+  the one it had then.
+- **Reviewed.** Any decision on the loan within 7 days after the flag started. **Acted on.** A decision to contact the
+  borrower or prepare a restructuring within 14 days. A decision made before the flag started counts too, if it is newer
+  than the counted list before (or the list on screen at the upgrade; before the very first list none counts): a loan can come onto the page between two lists,
+  when the review limit is raised or another loan is hidden. A corrected entry counts at its own time but with the
+  decision of its last correction.
+- `of` counts the flags whose days have passed; `done` those of them that were reviewed or acted on in time; `waiting` the
+  others of the month. `share` is `done / of`, to four decimals, or null when `of` is 0. `status` is `met` (at or above
+  the target), `below` or `not_known`.
+- **Targets.** The newest set by the credit-risk lead apply to every month. Before that, the levels at which EVALS section
+  6 says to stop and investigate are used, `signed_by` is null, and a note says that nobody has signed them.
+- **Upgrade.** Counting starts with the first list made after `mizan db upgrade` to this version. Loans flagged on the
+  list on screen at that moment are taken as already shown. `counted_since` is the day of the first counted list, or null;
+  `months` runs from its month to the current one, newest first.
+
+No person is named or ranked in the report.
+
+## Exports (RPT-03)
+
+A file holds the same figures as the page, made by the same code from one reading of the database. The response is an attachment named
+`mizan-weekly-list-2025-03-31.xlsx` or `mizan-monthly-report-2025-03.pdf`. An export writes `export` to the audit log, with
+the object `weekly list` or `monthly report`, and in the detail the format and the date or month, for the list also the
+filters used and the number of loans. No borrower ID is in a file. Before the first list, an export is refused with 404.
+
+- **Weekly list, XLSX.** Sheet `List` with the columns `Rank`, `Loan`, `Product`, `Main reason`, `Records left out`, `Sector`, `District`,
+  `Outstanding`, `Currency`, `Weeks flagged`, `Decision`; `Hidden` with `Loan`, `Sector`, `District`, `Outstanding`, `Currency`, `Hidden until`;
+  `Too little history` with `Loan`, `Sector`, `District`, `Outstanding`, `Currency`; and `About`, which
+  has the date of the records, the number of flagged loans, the review limit and how many were left off, the filters, who
+  exported it and when. The first row of each table holds the column names.
+- **Monthly report, XLSX.** Sheets `Report` (`Measure`, `Done`, `Of`, `Share`, `Waiting`, `Target`, `Status`), `Districts` (`District`, `Flags`,
+  `Reviewed`, `Reviewed of`, `Reviewed share`, `Acted on`, `Acted on of`, `Acted on share`), `Lists` (`Records as of`, `Made at`, `Loans`) and `About`.
+- **PDF.** The same tables on A4 pages, with the same words as the page, a page number, and who exported it and when on every page.
+- A PDF of the list holds at most 2,000 loans, all tables together; above that it is refused with 422, and XLSX has them all.
+- Numbers are numbers in XLSX. Text from the lender is always text, never a formula, and in XLSX exactly as it was sent. Ethiopic script is shown as such.
 
 ## Models (MLO-04, MLO-05)
 
@@ -239,8 +300,9 @@ minutes, and 95% of API calls answered within 500 ms with 20 users.
 
 ## Audit log (SEC-05)
 
-`audit_event` holds sign-ins, sign-outs, views (a loan page, the weekly list, the performance report), decisions, exports,
-imports, scoring runs, retried jobs, restored backups, and changes to models, users and the review limit. No event holds a borrower ID, password or
+`audit_event` holds sign-ins, sign-outs, views (a loan page, the weekly list, the performance report, the monthly report),
+decisions, exports, imports, scoring runs, retried jobs, restored backups, and changes to models, users, the review limit and
+the signed targets. No event holds a borrower ID, password or
 session token. Loan IDs do appear, because an auditor must see which loan was opened.
 
 - Each event carries a code (`mac`) made from its content, the event before it and a secret key. `audit_head`, one row,

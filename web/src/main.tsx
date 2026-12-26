@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useState, type FormEvent, type ReactNode } from 
 import { createRoot } from "react-dom/client";
 import { ROLES, get, post, whenSignedOut, type Role, type User } from "./api";
 import icon from "./icon.svg";
+import { MonthlyReport } from "./monthly";
 import { ModelReport, Models, Monitor } from "./models";
 import { Attention } from "./ops";
 import { Audit, Imports, Results, Users } from "./office";
@@ -13,6 +14,7 @@ import "./style.css";
 const MENU: { path: string; label: string; roles: Role[]; view: (u: User) => ReactNode }[] = [
   { path: "/", label: "Weekly list", roles: ["officer", "risk_lead", "auditor"], view: (u) => <List user={u} /> },
   { path: "/results", label: "Results", roles: ["risk_lead", "auditor"], view: () => <Results /> },
+  { path: "/monthly", label: "Monthly report", roles: ["risk_lead", "auditor"], view: (u) => <MonthlyReport user={u} /> },
   { path: "/models", label: "Models", roles: ["risk_lead", "auditor"], view: (u) => <Models user={u} /> },
   { path: "/monitoring", label: "Monitoring", roles: ["risk_lead", "auditor"], view: () => <Monitor /> },
   { path: "/imports", label: "Imports", roles: ["admin", "risk_lead", "auditor"], view: (u) => <Imports user={u} /> },

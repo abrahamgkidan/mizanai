@@ -20,6 +20,10 @@ TABLE = {
     ("GET", "/loans/{loan_id}"): OLA,
     ("POST", "/loans/{loan_id}/decisions"): {"officer", "risk_lead"},
     ("POST", "/capacity"): {"risk_lead"},
+    ("GET", "/worklist/export"): OLA,
+    ("GET", "/reports/monthly"): RA,
+    ("GET", "/reports/monthly/export"): RA,
+    ("POST", "/targets"): {"risk_lead"},
     ("GET", "/reports/performance"): RA,
     ("GET", "/models"): RA,
     ("GET", "/models/{id}/report"): RA,
@@ -55,6 +59,10 @@ def request_for(bank):
             kw = {"json": {"decision": "keep_watching", "note": "matrix"}}
         elif path == "/capacity":
             kw = {"json": {"capacity": 50}}
+        elif path.endswith("/export"):
+            kw = {"params": {"format": "xlsx"}}
+        elif path == "/targets":
+            kw = {"json": {"reviewed": 0.7, "acted": 0.25, "signed_by": "Test signer", "signed_on": "2024-01-31"}}
         elif (method, path) == ("POST", "/imports"):
             kw = {"files": upload(bank.data), "data": {"as_of": T}}
         elif (method, path) == ("POST", "/users"):

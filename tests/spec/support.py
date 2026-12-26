@@ -11,6 +11,7 @@ import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import quote
 
 import pandas as pd
 import sqlalchemy as sa
@@ -219,3 +220,83 @@ class Bank:
 
 def upload(data) -> dict:
     return {n: (f"{n}.csv", (Path(data) / f"{n}.csv").read_bytes(), "text/csv") for n in COLUMNS}
+
+
+# --- List history (RPT-04) --------------------------------------------------------------------------------------
+# Time has to pass between lists. Every list is made by the product, for the date T, and is then moved into the past:
+# its run gets an earlier date and the list an earlier time. The next one is again for the newest date.
+# `list_made (id, run_id, made_at, baseline)` and `listed (list_id, loan_id, district)` hold the history.
+
+
+def utc(when) -> pd.Timestamp:
+    """A time, taken as UTC when it names no zone."""
+    return pd.to_datetime(when, utc=True)
+
+
+def ethiopian(when) -> pd.Timestamp:
+    """The same moment on an Ethiopian clock (UTC+3, no summer time)."""
+    return utc(when).tz_convert("Etc/GMT-3")
+
+
+def month_of(when) -> str:
+    return ethiopian(when).strftime("%Y-%m")
+
+
+def rewrite(bank, *statements, **params):
+    """Change history: some tables refuse updates and deletes, which a superuser can switch off for one transaction."""
+    engine = sa.create_engine(bank.db_url)
+    try:
+        with engine.begin() as c:
+            c.execute(sa.text("set local session_replication_role = replica"))
+            for statement in statements:
+                used = {k: v for k, v in params.items() if re.search(rf":{k}\b", statement)}
+                c.execute(sa.text(statement), used)
+    finally:
+        engine.dispose()
+
+
+def forget_lists(bank):
+    """Back to the state before the first scoring run. Loans, models, users, capacity and targets stay."""
+    tables = ("listed", "list_made", "review_decision", "monitoring", "reason", "loan_score", "scoring_run", "job")
+    rewrite(bank, *(f"delete from {t}" for t in tables))
+
+
+def queue_and_score(bank, as_of=T):
+    """Score a date from the current batch the way the worker does."""
+    from mizan.jobs import run_pending
+
+    bank.sql(
+        "insert into job (kind, payload) select 'score', jsonb_build_object('actor', 'admin', 'batch_id', id, "
+        "'as_of', cast(:t as text)) from import_batch where is_current", t=as_of)
+    assert run_pending(bank.db_url) == 1
+    assert bank.sql("select status, error from job order by id desc limit 1")[0] == ("done", None)
+
+
+def make_list(bank, as_of=None, made_at=None) -> int:
+    """Make a list for T, then move it to the date `as_of` (before T) and the time `made_at`. Returns its id."""
+    before = {r[0] for r in bank.sql("select id from list_made")}
+    queue_and_score(bank)
+    new = [r[0] for r in bank.sql("select id from list_made") if r[0] not in before]
+    assert len(new) == 1, "scoring the newest date makes one list"
+    move_list(bank, new[0], as_of, made_at)
+    return new[0]
+
+
+def move_list(bank, list_id, as_of=None, made_at=None):
+    if as_of:
+        assert iso(as_of) < T, "a later list has to be the newest one"
+        rewrite(bank, "update scoring_run set as_of = cast(:d as date) where id = (select run_id from list_made where id = :i)",
+                d=iso(as_of), i=list_id)
+    if made_at is not None:
+        rewrite(bank, "update list_made set made_at = cast(:m as timestamptz) where id = :i", m=utc(made_at).isoformat(), i=list_id)
+
+
+def decide_at(bank, loan, decision, at=None, corrects=None, who="risk_lead") -> int:
+    """Record a decision through the API and move it to the time `at`. Returns its id."""
+    body = {"decision": decision, "note": "synthetic", **({"corrects_id": corrects} if corrects else {})}
+    r = bank.call(who, "POST", f"/loans/{quote(loan, safe='')}/decisions", json=body)
+    assert r.status_code == 201, r.text
+    if at is not None:
+        rewrite(bank, "update review_decision set created_at = cast(:a as timestamptz) where id = :i",
+                a=utc(at).isoformat(), i=r.json()["id"])
+    return r.json()["id"]

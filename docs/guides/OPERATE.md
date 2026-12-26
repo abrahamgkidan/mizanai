@@ -87,6 +87,14 @@ The list holds the highest-ranked flagged loans across the bank, up to a limit. 
 changes it with *Change limit* on **Weekly list**. The change applies at once and is in the audit log. The page always
 says how many flagged loans were left off. Officers see the listed loans in their own districts.
 
+## Export the list or the monthly report
+
+*PDF* and *Excel* at the top right of **Weekly list** and **Monthly report** save what the page shows, with the filters chosen.
+Officers get only their own districts. Each export is in the audit log. Above 2,000 loans only Excel works.
+
+An exported file is loan data outside MizanAI: nobody can see who opens it. Keep it on the bank's own machines, do not mail it outside,
+and delete it when it is no longer needed.
+
 ## Loans marked not a concern
 
 *Not a concern* hides a flagged loan from everyone's list for 30 days, and the next loan takes its place. It comes back
@@ -105,6 +113,23 @@ approved. The next scoring run uses the new model.
 
 *Roll back* returns to the model that was active before it. The newest list is then scored again with that model, which
 takes about a minute. If it does not happen, **Weekly list** and **Monitoring** show an alert that says what to run.
+
+## Monthly report
+
+**Monthly report** shows the credit-risk lead and the auditor whether the list is used: how many new flags were reviewed within 7 days,
+and how many led to contact with the borrower or a restructuring within 14 days.
+
+- A loan that stays on the list for weeks counts once. It counts again only after 90 days off the list.
+- *Waiting* flags are still within their time and are not in the share. So a month's figures are final two weeks after it ends.
+- Counting starts with the first list made after this version is installed.
+- A figure below target is a question, not a verdict: ask whether the reasons are clear and whether the team has time for so many.
+
+**Targets.** DBE decides them (EVALS.md, sections 4 and 6). Until someone has signed, the report uses 70% reviewed and 25% acted on, the
+levels at which the pilot plan says to stop and investigate, and says that they are not signed. When they are signed, the credit-risk
+lead enters them with *Enter signed targets*. They then apply to every month, earlier ones included.
+
+The pilot plan's other measures are not in this report: reports that a reason is wrong, weekly runs that were late, and
+scores changed by late records. Keep them by hand.
 
 ## Monitoring
 

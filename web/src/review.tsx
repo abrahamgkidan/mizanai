@@ -5,7 +5,7 @@ import {
 } from "./api";
 import { Lateness, ScoreHistory } from "./charts";
 import { AlertLine } from "./models";
-import { Link, Page, Tag, Waiting, useLoad } from "./ui";
+import { Export, Link, Page, Tag, Waiting, useLoad } from "./ui";
 
 // Filters outlive a visit to a loan page, so an officer returns to the same list.
 let remembered: Record<string, string> = {};
@@ -35,7 +35,7 @@ export function List({ user }: { user: User }) {
   const all = everything.data ?? (filtered ? undefined : w);
   const listed = all && all.total_flagged - all.left_off - all.hidden.count;
   return (
-    <Page title="Weekly list" aside={<p className="quiet">Records as of {date(w.as_of)}</p>}>
+    <Page title="Weekly list" aside={<div><p className="quiet">Records as of {date(w.as_of)}</p><Export path="/worklist" query={q} loans={w.items.length + w.hidden.items.length + w.insufficient_history.items.length} /></div>}>
       {user.role !== "officer" && <AlertLine />}
       <div className="filters">
         {pick("district", "District")}{pick("sector", "Sector")}{pick("product", "Product")}

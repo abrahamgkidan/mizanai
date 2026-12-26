@@ -48,4 +48,7 @@ export function Waiting({ error, reload }: { error?: ApiError; reload?: () => vo
 export function Page({ title, aside, children }: { title: ReactNode; aside?: ReactNode; children: ReactNode }) {
   return <main><header className="page-head"><h1>{title}</h1>{aside}</header>{children}</main>;
 }
+export function Export({ path, query = "", loans = 0 }: { path: string; query?: string; loans?: number }) {
+  return <p className="export">Export{(loans > 2000 ? ["xlsx"] : ["pdf", "xlsx"]).map((f) => <a key={f} href={`/api${path}/export?format=${f}${query && `&${query}`}`} download>{f === "pdf" ? "PDF" : "Excel"}</a>)}</p>;
+}
 export const Tag = ({ kind, children }: { kind: string; children: ReactNode }) => <span className={`tag ${kind}`}>{children}</span>;

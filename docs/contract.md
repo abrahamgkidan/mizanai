@@ -163,19 +163,26 @@ How the weekly list was used, by the month in which each flag was first shown. D
  "notes": ["..."]}
 ```
 
-- **Lists.** Each time a list for the newest date is made, the loans on it are kept: flagged, within the review limit and not hidden at that
-  moment. Of several made on one day the last one counts. Scoring an older date makes no such list.
-- **Flag.** A loan's first appearance on a counted list after 90 days without one, by list date, as in SPEC section 5. It starts when the loan was first
-  listed that day. A loan that stays on the list for ten weeks is one flag. Its district is the one it had then.
-- **Reviewed.** Any decision on the loan within 7 days after the flag started. **Acted on.** A decision to contact the borrower or
-  prepare a restructuring within 14 days. A corrected entry counts at its own time but with the decision of its last correction.
+- **Lists.** Each time a list for the newest date is made, the loans on it are kept: flagged, within the review limit and
+  not hidden at that moment. Of several made on one day the last one counts, together with any loan that was on an earlier
+  one and got a decision before the last was made: the review may be what took it off. Scoring an older date makes no such
+  list.
+- **Flag.** A loan's first appearance on a counted list after 90 days without one, by list date, as in SPEC section 5. It
+  starts when the loan was first listed that day. A loan that stays on the list for ten weeks is one flag. Its district is
+  the one it had then.
+- **Reviewed.** Any decision on the loan within 7 days after the flag started. **Acted on.** A decision to contact the
+  borrower or prepare a restructuring within 14 days. A decision made before the flag started counts too, if it is newer
+  than the counted list before (or the list on screen at the upgrade): a loan can come onto the page between two lists,
+  when the review limit is raised or another loan is hidden. A corrected entry counts at its own time but with the
+  decision of its last correction.
 - `of` counts the flags whose days have passed; `done` those of them that were reviewed or acted on in time; `waiting` the
-  others of the month. `share` is `done / of`, to four decimals, or null when `of` is 0. `status` is `met` (at or above the target), `below` or
-  `not_known`.
-- **Targets.** The newest set by the credit-risk lead apply to every month. Before that, the levels at which EVALS section 6 says to
-  stop and investigate are used, `signed_by` is null, and a note says that nobody has signed them.
-- **Upgrade.** Counting starts with the first list made after `mizan db upgrade` to this version. Loans flagged on the list on screen at that moment are taken as
-  already shown. `counted_since` is the day of the first counted list, or null; `months` runs from its month to the current one, newest first.
+  others of the month. `share` is `done / of`, to four decimals, or null when `of` is 0. `status` is `met` (at or above
+  the target), `below` or `not_known`.
+- **Targets.** The newest set by the credit-risk lead apply to every month. Before that, the levels at which EVALS section
+  6 says to stop and investigate are used, `signed_by` is null, and a note says that nobody has signed them.
+- **Upgrade.** Counting starts with the first list made after `mizan db upgrade` to this version. Loans flagged on the
+  list on screen at that moment are taken as already shown. `counted_since` is the day of the first counted list, or null;
+  `months` runs from its month to the current one, newest first.
 
 No person is named or ranked in the report.
 
@@ -194,7 +201,8 @@ filters used and the number of loans. No borrower ID is in a file. Before the fi
 - **Monthly report, XLSX.** Sheets `Report` (`Measure`, `Done`, `Of`, `Share`, `Waiting`, `Target`, `Status`), `Districts` (`District`, `Flags`,
   `Reviewed`, `Reviewed of`, `Reviewed share`, `Acted on`, `Acted on of`, `Acted on share`), `Lists` (`Records as of`, `Made at`, `Loans`) and `About`.
 - **PDF.** The same tables on A4 pages, with the same words as the page, a page number, and who exported it and when on every page.
-- Numbers are numbers in XLSX. Text from the lender is always text, never a formula. Ethiopic script is shown as such.
+- A PDF of the list holds at most 2,000 loans; above that it is refused with 422, and XLSX has them all.
+- Numbers are numbers in XLSX. Text from the lender is always text, never a formula, and in XLSX exactly as it was sent. Ethiopic script is shown as such.
 
 ## Models (MLO-04, MLO-05)
 
@@ -292,8 +300,9 @@ minutes, and 95% of API calls answered within 500 ms with 20 users.
 
 ## Audit log (SEC-05)
 
-`audit_event` holds sign-ins, sign-outs, views (a loan page, the weekly list, the performance report), decisions, exports,
-imports, scoring runs, retried jobs, restored backups, and changes to models, users and the review limit. No event holds a borrower ID, password or
+`audit_event` holds sign-ins, sign-outs, views (a loan page, the weekly list, the performance report, the monthly report),
+decisions, exports, imports, scoring runs, retried jobs, restored backups, and changes to models, users, the review limit and
+the signed targets. No event holds a borrower ID, password or
 session token. Loan IDs do appear, because an auditor must see which loan was opened.
 
 - Each event carries a code (`mac`) made from its content, the event before it and a secret key. `audit_head`, one row,

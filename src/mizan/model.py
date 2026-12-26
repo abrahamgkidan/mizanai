@@ -18,6 +18,7 @@ from threadpoolctl import threadpool_limits
 from mizan.asof import PROBLEM_DAYS, Portfolio
 from mizan.dates import to_day
 from mizan.evaluate import HORIZON, alerts
+from mizan.monitor import reference
 from mizan.reasons import explainable
 
 SEED = 0
@@ -115,7 +116,17 @@ def choose_threshold(f: pd.DataFrame, score: np.ndarray, missed: np.ndarray, tar
 
 
 def train(book: Portfolio, cutoff: str, mode: str = "auto", settings: Settings | None = None) -> Model:
-    s = settings or Settings()
+    model, seen = _choose(book, cutoff, mode, settings or Settings())
+    if seen.empty:  # too young a book to validate on; its state at the cut-off is the best there is
+        seen = _snapshot(book, book.first_missed(to_day(cutoff)), range(to_day(cutoff), to_day(cutoff) + 1))
+    if len(seen):
+        score = model.score(seen)
+        model.info["reference"] = reference(seen, score, (score >= model.threshold) & explainable(seen))
+    return model
+
+
+def _choose(book: Portfolio, cutoff: str, mode: str, s: Settings) -> tuple[Model, pd.DataFrame]:
+    """The model to use, and what it was validated on."""
     end = to_day(cutoff)
     missed = book.first_missed(end)
     # The latest day whose 180-day outcome, plus 90 days for a problem to show, is complete at the cut-off.
@@ -127,7 +138,7 @@ def train(book: Portfolio, cutoff: str, mode: str = "auto", settings: Settings |
     info: dict[str, Any] = {"cutoff": cutoff, "fit_as_of_until": fit_last, "validation_from": val_start,
                             "validation_to": last}  # fmt: skip
     if val_weekly.empty:
-        return Model("rules", s.default_rules_threshold, info={**info, "choice": "no validation data"})
+        return Model("rules", s.default_rules_threshold, info={**info, "choice": "no validation data"}), val_weekly
     ahead = val_weekly[val_weekly.missed > val_weekly.day]
     label = (ahead.missed <= ahead.day + HORIZON).to_numpy()
     problems = int(((missed >= val_start) & (missed <= last + HORIZON)).sum())
@@ -140,10 +151,10 @@ def train(book: Portfolio, cutoff: str, mode: str = "auto", settings: Settings |
     info |= {"validation_problem_loans": problems, "validation_ap_rules": ap(rules.score(ahead))}
     if mode == "rules":
         info["choice"] = "rules requested"
-        return rules
+        return rules, val_weekly
     if problems < s.min_problem_loans:
         info["choice"] = f"rules: only {problems} problem loans, {s.min_problem_loans} needed"
-        return rules
+        return rules, val_weekly
 
     grid = _snapshot(book, missed, range(last - s.history_days, last + 1, s.step_days))
     grid = grid[grid.missed > grid.day]
@@ -152,23 +163,23 @@ def train(book: Portfolio, cutoff: str, mode: str = "auto", settings: Settings |
     early = (grid.day <= fit_last).to_numpy()
     if min(y[early].sum(), (~y[early]).sum()) < s.min_problem_loans:
         info["choice"] = "rules: too little training history"
-        return rules
+        return rules, val_weekly
     x = gbm.matrix(grid)
     gbm.clf = _fit(x[early], y[early], s)
     info["validation_ap_model"] = ap(gbm.score(ahead))
     cut = choose_threshold(val_weekly, gbm.score(val_weekly), missed, s.target_precision)
     if info["validation_ap_model"] < info["validation_ap_rules"] + s.min_lift:
         info["choice"] = "rules: the trained model did not beat them on validation data"
-        return rules
+        return rules, val_weekly
     if cut is None:
         info["choice"] = "rules: no threshold gave the trained model enough correct alerts on validation data"
-        return rules
+        return rules, val_weekly
     gbm.threshold = cut
     # The threshold is settled; now learn from the validation months too.
     gbm.clf = _fit(x, y, s)
     info |= {"choice": "trained model beat the rules on validation data", "training_rows": len(y),
              "training_positive": int(y.sum())}  # fmt: skip
-    return gbm
+    return gbm, val_weekly
 
 
 def _digest(blob: bytes, kind: str, threshold: float, info: dict[str, Any]) -> str:

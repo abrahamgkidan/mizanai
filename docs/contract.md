@@ -145,7 +145,8 @@ The approved model is used from the next scoring run.
 
 Rollback on the active model retires it and makes the previously active one active again; 409 if there is none. If a list
 exists, scoring of its date with the restored model is queued at once, so the worker brings the list back without a command.
-The response also has `rescoring`, that date, or null. Rolling back to a model approved before reports were required stays
+The response also has `rescoring`, that date, or null. A model that was rolled back cannot be
+approved again; train a new version. Rolling back to a model approved before reports were required stays
 possible, because it was approved. If the active model changes while a list is being scored, it is scored again with the
 model then active.
 

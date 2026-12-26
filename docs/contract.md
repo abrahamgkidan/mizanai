@@ -16,7 +16,7 @@ Exit code 0 is success, 2 is bad input or a rejected batch, 1 is any other failu
 | `mizan db upgrade` | Creates or migrates the database at `MIZAN_DATABASE_URL`. |
 | `mizan user create --username U --role ROLE [--district D01 ...] --password-stdin` | |
 | `mizan import --data DIR [--mapping FILE] [--defects FILE]` | Loads a batch into the database. Exit 2 when rejected. |
-| `mizan model register --model DIR [--report FILE] [--approve-as USER --password-stdin]` | Stores a model as a candidate. A report that names no model, or another one, is refused. With `--approve-as`, the credit-risk lead named approves it with their own password, read from stdin; a wrong password counts towards the lock. If approval fails, the model stays a candidate and the exit code is 1. |
+| `mizan model register --model DIR [--report FILE] [--approve-as USER --password-stdin]` | Stores a model as a candidate. A report that names no model or another one, or is not a full report, is refused. With `--approve-as`, the credit-risk lead named approves it with their own password, read from stdin; a wrong password counts towards the lock. If approval fails, the model stays a candidate and the exit code is 1. |
 | `mizan monitor` | Prints the latest monitoring result. Exit 0 when there is no alert, 1 when there is one or nothing has been scored. |
 | `mizan weekly --as-of DATE [--weeks N]` | Scores the current batch with the active model, for N weeks ending on DATE. |
 | `mizan reproduce --run ID` | Rescores a past run; exit 1 if any score differs. |
@@ -145,7 +145,9 @@ The approved model is used from the next scoring run.
 
 Rollback on the active model retires it and makes the previously active one active again; 409 if there is none. If a list
 exists, scoring of its date with the restored model is queued at once, so the worker brings the list back without a command.
-The response also has `rescoring`, that date, or null.
+The response also has `rescoring`, that date, or null. Rolling back to a model approved before reports were required stays
+possible, because it was approved. If the active model changes while a list is being scored, it is scored again with the
+model then active.
 
 ## Monitoring (MLO-03)
 
@@ -161,17 +163,18 @@ Each scoring run is checked when it is made. The model carries what it saw in it
  "freshness": {"status": "ok", "last_record": "2025-03-30", "days_behind": 1, "list_age_days": 3, "note": null},
  "accuracy": {"status": "ok", "from": "2023-07-10", "to": "2024-07-01", "flags": 60, "correct_flags": 38,
               "expected_precision": 0.61, "problem_loans": 80, "caught": 45, "expected_recall": 0.52, "note": null},
+ "model": {"status": "ok", "active_id": 2, "note": null},
  "history": [{"as_of": "2025-03-31", "run_id": 12, "alerts": 1, "score_shift": 0.02}]}
 ```
 
-Before the first run `as_of` and the four checks are null, `alerts` and `history` are empty. `status` is `ok`, `alert` or
+Before the first run `as_of` and the five checks are null, `alerts` and `history` are empty. `status` is `ok`, `alert` or
 `not_measured`; `note` then says why. `alerts` has at least one entry for each check whose status is `alert`, and none
 for the others. `history` has the shown run of each date, newest first,
 up to 52, with the alerts found when it was made; the age of a list is added only to the newest. A run that was not checked
 has null there, and scoring it again checks it. No loan or borrower ID appears.
 
 - **Inputs.** For each input the population stability index against the reference, over the scored loans. Alert at 0.25 or
-  more. Not measured below 100 scored loans, or for a model without a reference. Inputs that grow only because loans get
+  more. Not measured below 120 scored loans, or when the model has no reference or was validated on fewer than 120 loans. Inputs that grow only because loans get
   older (instalments due, days since the last due date) are left out.
 - **Scores.** The same index for the scores. Also an alert when flags are over three times, or under a third of, what the
   reference leads to, and differ from it by 10 or more.
@@ -180,8 +183,14 @@ has null there, and scoring it again checks it. No loan or borrower ID appears.
 - **Accuracy.** Flags this model made in the list of each date, judged by the SPEC section 5 definitions once 270 days have
   passed (180 to miss, 90 to become a problem), over the latest 365 days of such lists after the model's training cut-off.
   `from` and `to` are the first and last list judged. Lists shown from another model do not count.
-  Alert when precision, or the share of problem loans flagged before the miss, is below the approved report's figure by
+  Problem loans count only where this model's lists cover them: a gap of over 14 days starts a new stretch, each stretch is
+  judged by itself, and the counts are added. Not measured when over 5% of the loans scored, or of those flagged, in that
+  time are missing from the current batch, or when the model has no report.
+  Alert when precision, or the share of problem loans flagged before the miss, is below the figure in the model's report by
   more than chance explains (99% interval). Each needs 20 cases; not measured if neither has them.
+
+- **Model.** Alert when the newest list was made with a model that has since been rolled back, until it is scored again. A
+  model approved after the list was made is no alert.
 
 ## Audit log (SEC-05)
 

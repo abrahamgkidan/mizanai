@@ -24,11 +24,13 @@ NUMBERS = (
 )  # fmt: skip
 GROUPS = ("sector", "product", "frequency_months")
 LIMIT = 0.25  # the usual reading of this index: 0.25 or more is a large change
-MIN_LOANS = 100
+MIN_LOANS = 120  # books with about 100 scored loans moved past the limit by chance in up to a third of weeks
 FLAG_RATIO, FLAG_GAP = 3, 10
 BEHIND_DAYS, BEHIND_INSTALMENTS, LIST_DAYS = 7, 5, 10
 MATURE_DAYS, WINDOW_DAYS = HORIZON + PROBLEM_DAYS, 365
 MIN_CASES = 20
+GAP_DAYS = 14  # a longer break between this model's lists starts a new stretch
+MISSING_SHARE = 0.05
 Z99 = 2.576
 
 
@@ -47,6 +49,7 @@ def _in_bands(values: np.ndarray, edges: Any) -> np.ndarray:
 def reference(f: pd.DataFrame, score: np.ndarray, flagged: np.ndarray) -> dict[str, Any]:
     """How inputs and scores were spread in the validation period. Totals only, no loan can be told from it."""
     return {
+        "loans": int(f.loan_id.nunique()),
         "numbers": {c: _bands(f[c].to_numpy(dtype=float)) for c in NUMBERS},
         "groups": {c: {str(k): int(n) for k, n in f[c].value_counts().sort_index().items()} for c in GROUPS},
         "score": _bands(score),
@@ -80,10 +83,10 @@ def _drift(ref: dict[str, Any] | None, f: pd.DataFrame, alerts: Alerts) -> tuple
     inputs: dict[str, Any] = {"status": "not_measured", "loans": n, "limit": LIMIT, "items": [], "note": None}
     scores: dict[str, Any] = {"status": "not_measured", "loans": n, "limit": LIMIT, "shift": None, "flagged": flagged,
                               "expected_flagged": None, "note": None}  # fmt: skip
-    if ref is None or n < MIN_LOANS:
+    if ref is None or min(n, ref["loans"]) < MIN_LOANS:
         inputs["note"] = scores["note"] = (
             "This model was trained before monitoring existed. Train and approve a new one." if ref is None
-            else f"Only {n} loans were scored; at least {MIN_LOANS} are needed."
+            else f"{n} loans were scored and the model was validated on {ref['loans']}; {MIN_LOANS} of each are needed."
         )  # fmt: skip
         return inputs, scores
 
@@ -135,14 +138,29 @@ def _accuracy(book: Portfolio, past: pd.DataFrame, day: int, claimed: dict[str, 
     out: dict[str, Any] = {"status": "not_measured", "from": None, "to": None, "flags": 0, "correct_flags": 0,
                            "expected_precision": claimed.get("precision"), "problem_loans": 0, "caught": 0,
                            "expected_recall": claimed.get("recall_before_miss"), "note": None}  # fmt: skip
+    for rows, what in ((past, "scored"), (past[past.flagged == 1], "flagged")):
+        loans, gone = rows.loan_id.nunique(), rows.loan_id[~rows.loan_id.isin(book.ids)].nunique()
+        if gone > MISSING_SHARE * loans:  # those that ended badly may be the ones left out
+            out["note"] = (
+                f"{gone} of {loans} loans {what} in that time are not in the newest export. "
+                "Keep finished, restructured and written-off loans in the export."
+            )
+            return out
     past = past[past.loan_id.isin(book.ids)]
     if len(past):
-        start, end = int(past.as_of.min()), int(past.as_of.max())
-        a = assess(book, past, start, end, day)
-        flags, found = a.counts["precision"], a.counts["recall_before_miss"]
-        out |= {"from": to_iso(start), "to": to_iso(end), "flags": flags["denominator"],
-                "correct_flags": flags["numerator"], "problem_loans": found["denominator"],
-                "caught": found["numerator"]}  # fmt: skip
+        days = np.unique(past.as_of)
+        whole = assess(book, past, int(days[0]), int(days[-1]), day).counts["precision"]
+        out |= {"from": to_iso(int(days[0])), "to": to_iso(int(days[-1])), "flags": whole["denominator"],
+                "correct_flags": whole["numerator"]}  # fmt: skip
+        # Problem loans that went bad while another model made the lists are not this model's misses.
+        for part in np.split(days, np.flatnonzero(np.diff(days) > GAP_DAYS) + 1):
+            start, end = int(part[0]), int(part[-1])
+            found = assess(book, past[past.as_of.between(start, end)], start, end, day).counts["recall_before_miss"]
+            out["problem_loans"] += found["denominator"]
+            out["caught"] += found["numerator"]
+    if out["expected_precision"] is None and out["expected_recall"] is None:
+        out["note"] = "This model has no back-test report to compare with."
+        return out
     pairs = (
         (out["correct_flags"], out["flags"], out["expected_precision"], "flags were right"),
         (out["caught"], out["problem_loans"], out["expected_recall"], "problem loans were flagged before the miss"),
@@ -158,7 +176,7 @@ def _accuracy(book: Portfolio, past: pd.DataFrame, day: int, claimed: dict[str, 
     for hits, cases, expected, what in measured:
         if _best_case(hits, cases) < expected:
             out["status"] = "alert"
-            text = f"Only {hits} of {cases} {what} ({hits / cases:.0%}). The approved report says {expected:.0%}."
+            text = f"Only {hits} of {cases} {what} ({hits / cases:.0%}). The model's report says {expected:.0%}."
             alerts.append({"check": "accuracy", "message": text})
     return out
 
@@ -166,7 +184,8 @@ def _accuracy(book: Portfolio, past: pd.DataFrame, day: int, claimed: dict[str, 
 # ---------- storage ----------
 
 SHOWN = (
-    "SELECT DISTINCT ON (as_of) id, as_of, model_version_id FROM scoring_run ORDER BY as_of, chosen_at DESC, id DESC"
+    "SELECT DISTINCT ON (as_of) id, as_of, model_version_id, chosen_at FROM scoring_run "
+    "ORDER BY as_of, chosen_at DESC, id DESC"
 )
 
 
@@ -204,15 +223,29 @@ def check_run(url: str, run_id: int, book: Portfolio, info: dict[str, Any]) -> i
     return len(alerts)
 
 
+def _model(c: sa.Connection, newest: Any, alerts: Alerts) -> dict[str, Any]:
+    """Does the newest list still show a model that was rolled back?"""
+    active = c.execute(sa.text("SELECT id, approved_at FROM model_version WHERE status = 'active'")).one()
+    # A model approved after the list was made has simply not scored yet.
+    stuck = active.id != newest.model_version_id and active.approved_at < newest.chosen_at
+    if stuck:
+        text = (
+            f"The newest list still shows model {newest.model_version_id}, which was rolled back. If this stays for "
+            f"more than a few minutes, run `weekly --as-of {newest.as_of}` on the server."
+        )
+        alerts.append({"check": "model", "message": text})
+    return {"status": "alert" if stuck else "ok", "active_id": active.id, "note": None}
+
+
 def latest(c: sa.Connection) -> dict[str, Any]:
     """The checks of the newest list, with its age today."""
     rows = c.execute(
-        sa.text(f"SELECT x.id, x.as_of, x.model_version_id, m.result FROM ({SHOWN}) x "  # noqa: S608
+        sa.text(f"SELECT x.id, x.as_of, x.model_version_id, x.chosen_at, m.result FROM ({SHOWN}) x "  # noqa: S608
                 "LEFT JOIN monitoring m ON m.run_id = x.id ORDER BY x.as_of DESC LIMIT 52")
     ).all()  # fmt: skip
     if not rows:
         return {"as_of": None, "run_id": None, "model_id": None, "alerts": [], "inputs": None, "scores": None,
-                "freshness": None, "accuracy": None, "history": []}  # fmt: skip
+                "freshness": None, "accuracy": None, "model": None, "history": []}  # fmt: skip
     top = rows[0]
     missing = {"status": "not_measured", "note": "This list was not checked. Score it again with `weekly`."}
     result: dict[str, Any] = top.result or {k: dict(missing) for k in ("inputs", "scores", "freshness", "accuracy")} | {
@@ -224,6 +257,7 @@ def latest(c: sa.Connection) -> dict[str, Any]:
         result["freshness"]["status"] = "alert"
         text = f"The newest list is {age} days old. Import this week's export."
         result["alerts"].append({"check": "freshness", "message": text})
+    result["model"] = _model(c, top, result["alerts"])
     history = [
         {"as_of": r.as_of.isoformat(), "run_id": r.id, "alerts": len(r.result["alerts"]) if r.result else None,
          "score_shift": r.result["scores"]["shift"] if r.result else None}

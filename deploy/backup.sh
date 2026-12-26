@@ -30,7 +30,7 @@ once() {
 INSERT INTO backup (started_at, finished_at, file, bytes, error)
 VALUES (:'b', clock_timestamp(), :'f', nullif(:'s', '')::bigint, nullif(:'e', ''));
 SQL
-  if [ -n "$error" ]; then echo "backup failed: $error" >&2; return 1; fi
+  if [ -n "$error" ]; then rm -f "$file"; echo "backup failed: $error" >&2; return 1; fi
   # Only files that this database made itself, and never the newest three: another file here may be waiting to be restored.
   sql -c "SELECT file FROM backup WHERE error IS NULL AND started_at < now() - interval '14 days'
           AND id NOT IN (SELECT id FROM backup WHERE error IS NULL ORDER BY started_at DESC LIMIT 3)" |
@@ -41,8 +41,8 @@ SQL
 case "${1:-}" in
   "")
     trap 'exit 0' TERM INT
-    find . -maxdepth 1 -name 'mizan-*.dump.enc.part' -mtime +0 -delete # left by a stop halfway, over a day ago
     while :; do
+      find . -maxdepth 1 -name 'mizan-*.dump.enc.part' -mtime +0 -delete || true # left by a stop halfway, over a day ago
       # Due: no good one in 12 hours, or the last attempt failed. Then at most one attempt in 10 minutes. A database without
       # accounts is new and holds nothing yet. A start in the future comes from a clock that was wrong, and does not count.
       due=$(sql <<'SQL'
@@ -53,8 +53,9 @@ SELECT EXISTS (SELECT 1 FROM app_user)
        OR (SELECT error IS NOT NULL FROM past ORDER BY started_at DESC, id DESC LIMIT 1));
 SQL
       ) || due=
-      [ "$due" != t ] || once || true
-      sleep 60 & wait $!
+      pause=60
+      [ "$due" != t ] || once || pause=600
+      sleep $pause & wait $!
     done ;;
   once) once ;;
   restore)

@@ -22,11 +22,16 @@ copy audit verify || echo "WARNING: the audit log in this backup was altered. Te
 copy db restored --file "$file"
 
 old="mizan_before_$(date -u +%Y%m%d_%H%M%S)"
-state="Nothing was replaced."
 finish() { # whatever happens from here on, start the service again and say where things stand
   code=$?
   trap - EXIT
-  [ $code -eq 0 ] || { docker compose up -d --wait web worker backup || true; echo "$state" >&2; }
+  trap '' HUP INT TERM
+  docker compose up -d --wait web worker backup || echo "The service did not start. Run: docker compose up -d" >&2
+  case $(docker compose exec -T db psql -qAtX -U mizan -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = '$old'") in
+    1) echo "$file is now in use. The database it replaced is kept as $old." >&2 ;;
+    0) echo "Nothing was replaced." >&2 ;;
+    *) echo "The database does not answer. If it holds $old, then $file is in use; if not, nothing was replaced." >&2 ;;
+  esac
   exit $code
 }
 trap finish EXIT
@@ -38,8 +43,8 @@ if ! docker compose exec -T db psql -qU mizan -d postgres -v ON_ERROR_STOP=1 \
   echo "Is another mizan command still running? Try again when it has ended." >&2
   exit 1
 fi
-state="$file is now in use, and the database it replaced is kept as $old. The service did not start; run: docker compose up -d"
 docker compose up -d --wait web worker backup
+trap - EXIT HUP INT TERM
 echo "Restored $file. The database it replaced is kept as $old."
 echo "Note the new audit seal:"
 docker compose run --rm -T tool audit verify

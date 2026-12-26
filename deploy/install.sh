@@ -18,7 +18,7 @@ if [ ! -s secrets/audit_key ]; then
   key=$(openssl rand -hex 32) # first into a variable, so a failure leaves no empty file
   printf '%s\n' "$key" > secrets/audit_key
 fi
-backups=${MIZAN_BACKUPS:-$(sed -n 's/^MIZAN_BACKUPS=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"'")}
+backups=${MIZAN_BACKUPS:-$(sed -n 's/^MIZAN_BACKUPS=//p' .env 2>/dev/null | tail -n 1 | sed 's/[[:space:]]#.*//; s/[[:space:]]*$//' | tr -d "\"'")}
 backups=${backups:-./backups}
 if [ ! -s secrets/backup_key ]; then
   if ls "$backups"/*.dump.enc >/dev/null 2>&1; then
@@ -59,8 +59,9 @@ done
 # Recreated, so that they read the files now in secrets/.
 docker compose up -d --force-recreate db --wait
 docker compose run --rm tool db upgrade
-# The backup service must be able to write there, and to read files that somebody copied in.
-docker compose run --rm -T --no-deps --user 0 --cap-add CHOWN --cap-add DAC_OVERRIDE --entrypoint chown backup -R 70 /backups ||
+# The backup service must be able to write there, and to read backups that somebody copied in. Other files are left alone.
+docker compose run --rm -T --no-deps --user 0 --cap-add CHOWN --cap-add DAC_OVERRIDE --entrypoint sh backup \
+  -c "chown 70 /backups && find /backups -maxdepth 1 -name 'mizan-*.dump.enc' -exec chown 70 {} +" ||
   echo "WARNING: the backup service may not own $backups. Look at 'tool status' in an hour." >&2
 docker compose up -d --force-recreate --wait web worker backup
 echo "Keep a copy of secrets/ away from this server. Without it a backup cannot be restored."

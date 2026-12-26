@@ -216,7 +216,8 @@ has null there, and scoring it again checks it. No loan or borrower ID appears.
 - **`backup`**: one when the last good backup started over 20 hours ago or there is none, or when the last attempt failed.
   `since` is the start of the last good backup.
 
-Pages ask for `/alerts` by themselves, so it does not extend a session: 30 idle minutes still end it.
+Pages ask for `/alerts` by themselves, so it does not extend a session: 30 idle minutes still end it. The imports page asks
+for news for at most 15 minutes while a job waits, and that does count as use.
 
 No message holds a loan ID, borrower ID or password. MizanAI makes no outbound connection, so it sends no mail; the bank's own
 monitoring can run `mizan status`.

@@ -5,7 +5,7 @@ import {
 } from "./api";
 import { Page, Tag, Waiting, useLoad } from "./ui";
 
-export const pct = (v: number | null | undefined) => (v == null ? "No cases" : `${Math.round(v * 100)}%`);
+export const pct = (v: number | null | undefined) => (v == null ? "No cases" : `${Math.round(+(v * 100).toFixed(6))}%`);
 
 export function Results() {
   const { data, error, reload } = useLoad<Report>("/reports/performance");

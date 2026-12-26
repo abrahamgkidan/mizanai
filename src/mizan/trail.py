@@ -20,7 +20,11 @@ LOCK = 7304
 PAGE = 10_000
 
 # One text per event, built by the database both when it is written and when it is checked.
-_TEXT = "jsonb_build_array({id}, to_char({at} AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), {rest})::text"
+# The schema is named, so that a function of the same name added by someone else is never called.
+_TEXT = (
+    "pg_catalog.jsonb_build_array({id}, "
+    "pg_catalog.to_char({at} AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US BC'), {rest})::text"
+)
 _WRITTEN = _TEXT.format(id="CAST(:i AS bigint)", at="now()",
                         rest="CAST(:a AS text), CAST(:b AS text), CAST(:o AS text), CAST(:d AS jsonb)")  # fmt: skip
 _STORED = _TEXT.format(id="id", at="at", rest="actor, action, object, detail")
@@ -42,6 +46,19 @@ def _start(k: bytes) -> str:
     return _sign(k, "start")
 
 
+def _mark(k: bytes) -> str:
+    """Tells which key the log uses, without giving the key away."""
+    return _sign(k, "key")[:16]
+
+
+def check_key(c: sa.Connection) -> None:
+    """Stop before anything is written with a key that is not this log's: such an event could never be made to fit."""
+    mine = _mark(key())
+    marks = c.execute(sa.text("SELECT key_mark FROM audit_head")).scalars().all()
+    if marks and marks != [mine]:
+        raise RuntimeError("the audit key is not the one this audit log was written with; put the right key file back")
+
+
 def _read_head(c: sa.Connection, k: bytes) -> tuple[int, str] | None:
     """The last event's number and code, or None if the row is missing or was not written by us."""
     rows = c.execute(sa.text("SELECT last_id, last_mac, mac FROM audit_head")).all()
@@ -52,9 +69,10 @@ def _read_head(c: sa.Connection, k: bytes) -> tuple[int, str] | None:
 
 def _write_head(c: sa.Connection, k: bytes, last_id: int, last_mac: str) -> None:
     c.execute(
-        sa.text("INSERT INTO audit_head (last_id, last_mac, mac) VALUES (:i, :l, :m) ON CONFLICT (one_row) DO UPDATE "
-                "SET last_id = excluded.last_id, last_mac = excluded.last_mac, mac = excluded.mac"),
-        {"i": last_id, "l": last_mac, "m": _sign(k, "end", last_id, last_mac)},
+        sa.text("INSERT INTO audit_head (last_id, last_mac, mac, key_mark) VALUES (:i, :l, :m, :k) "
+                "ON CONFLICT (one_row) DO UPDATE SET last_id = excluded.last_id, "
+                "last_mac = excluded.last_mac, mac = excluded.mac"),
+        {"i": last_id, "l": last_mac, "m": _sign(k, "end", last_id, last_mac), "k": _mark(k)},
     )  # fmt: skip
 
 
@@ -62,6 +80,7 @@ def record(c: sa.Connection, actor: str, action: str, obj: str = "", **detail: A
     """Add an event. Call it last in a transaction: other events wait until this one is committed."""
     k = key()
     c.execute(sa.text("SELECT pg_advisory_xact_lock(:n)"), {"n": LOCK})
+    check_key(c)
     # After tampering the log goes on, so people can work, but this event must never fit: it marks the place.
     last, before = _read_head(c, k) or (0, "broken")
     top = c.execute(sa.text("SELECT coalesce(max(id), 0) FROM audit_event")).scalar_one()
@@ -99,6 +118,9 @@ def seal_existing(c: sa.Connection) -> None:
         q = "UPDATE audit_event e SET mac = x.mac FROM unnest(CAST(:i AS bigint[]), CAST(:m AS text[])) x(id, mac) WHERE e.id = x.id"  # noqa: E501
         c.execute(sa.text(q), {"i": ids, "m": macs})
     _write_head(c, k, last, mac)
+    # If someone undoes the migration to have a changed log signed again, this event gives it away.
+    events = c.execute(sa.text("SELECT count(*) FROM audit_event")).scalar_one()
+    record(c, "command line", "audit_sealed", "audit log", earlier_events=events)
 
 
 def verify(engine: sa.Engine, seal: str | None = None) -> dict[str, Any]:
@@ -113,7 +135,12 @@ def verify(engine: sa.Engine, seal: str | None = None) -> dict[str, Any]:
     found = fits()
     # One snapshot, so events added meanwhile do not look like tampering.
     with engine.connect().execution_options(isolation_level="REPEATABLE READ") as c:
+        try:
+            check_key(c)
+        except RuntimeError as e:
+            return {**result, "problem": str(e)}
         head = _read_head(c, k)
+        stored = c.execute(sa.text("SELECT count(*) FROM audit_event")).scalar_one()
         for rows in _pages(c):
             for r in rows:
                 mac = _sign(k, mac, r.text)
@@ -125,6 +152,8 @@ def verify(engine: sa.Engine, seal: str | None = None) -> dict[str, Any]:
                 last = r.id
                 result["events"] += 1
                 found = found or fits()
+    if stored != result["events"]:
+        return {**result, "problem": "two events have the same number: one of them was added"}
     if head != (last, mac):
         return {**result, "problem": "the end of the log does not fit: its newest events are missing or were changed"}
     if wanted and not found:

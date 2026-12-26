@@ -188,10 +188,10 @@ function SealCheck() {
   return (
     <form onSubmit={send} className="panel">
       <h2>Check that nobody altered the log</h2>
-      <div className="grid"><label>Seal you noted last time, if you have one<input name="seal" autoComplete="off" spellCheck={false} maxLength={100} /></label></div>
+      <div className="grid"><label>Seal you noted last time, if you have one<input name="seal" autoComplete="off" spellCheck={false} maxLength={100} pattern="\s*[0-9]+-[0-9a-f]{16}\s*" title="A seal looks like 1204-9f3a5c0e77b1d2aa" /></label></div>
       <button className="main" disabled={state.busy}>{state.busy ? "Checking" : "Check the log"}</button>
       {state.bad && <p className="bad" role="alert">{state.bad}</p>}
-      {state.good && <div role="status"><p className="good">All {money(state.good.events)} events are as they were written.</p><p>Seal: <code>{state.good.seal}</code>. Write it down somewhere outside this server and enter it at the next check.</p></div>}
+      {state.good && <div role="status"><p className="good">All {money(state.good.events)} events are as they were written.</p><p>Seal: <code>{state.good.seal}</code>. Write it down somewhere outside this server and enter it at the next check. It protects the events up to now, not later ones.</p></div>}
     </form>
   );
 }

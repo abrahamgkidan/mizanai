@@ -19,6 +19,7 @@ Exit code 0 is success, 2 is bad input or a rejected batch, 1 is any other failu
 | `mizan model register --model DIR [--report FILE] [--approve-as USER]` | Stores a model as a candidate. Only a credit-risk lead can be named in `--approve-as`. |
 | `mizan weekly --as-of DATE [--weeks N]` | Scores the current batch with the active model, for N weeks ending on DATE. |
 | `mizan reproduce --run ID` | Rescores a past run; exit 1 if any score differs. |
+| `mizan user block --username U` | Closes an account and ends its sessions. |
 | `mizan audit verify [--seal SEAL]` | Checks the audit log. Prints the number of events and the current seal, exit 0. If any event was changed, added or removed outside MizanAI, or does not fit an earlier `SEAL`, prints what is wrong and exits 1. |
 | `mizan worker`, `mizan serve` | Job runner and web server. `serve` uses HTTPS when `MIZAN_TLS_CERT` and `MIZAN_TLS_KEY` name PEM files. |
 
@@ -141,12 +142,14 @@ imports, scoring runs, and changes to models, users and the review limit. No eve
 session token. Loan IDs do appear, because an auditor must see which loan was opened.
 
 - Each event carries a code (`mac`) made from its content, the event before it and a secret key. `audit_head`, one row,
-  marks the last event in the same way. So a changed, inserted, reordered or deleted event is found, the newest included.
+  marks the last event in the same way. So a changed, inserted, reordered or deleted event is found, the newest included. Without a noted seal this
+  does not hold for someone who also puts an older copy of `audit_head` back.
 - The key is in the file named by `MIZAN_AUDIT_KEY_FILE`, or in `MIZAN_AUDIT_KEY`. It is never sent to the database.
-  Without a key, commands that write to the log stop with an error.
+  Without a key, or with a key other than the log's own, nothing is written and the command stops with an error.
 - A *seal*, such as `1204-9f3a5c0e77b1d2aa`, stands for the log up to one event. A seal noted outside the server also shows
-  up a log that was put back to an older state, or rebuilt by someone who holds the key.
-- Events from before this version are sealed as they stand when `mizan db upgrade` first runs.
+  up a log that was put back to a state before that seal, or rebuilt from before it by someone who holds the key. It says
+  nothing about newer events.
+- Events from before this version are sealed as they stand when `mizan db upgrade` first runs. That run ends with an `audit_sealed` event.
 
 ## Encryption (SEC-06)
 

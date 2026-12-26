@@ -10,7 +10,7 @@ import uuid
 import pytest
 import sqlalchemy as sa
 
-from .support import PASSWORDS, T, ok, review_book
+from .support import PASSWORDS, T, ok, register, review_book
 
 # Loaded by every Python process (and its children) through PYTHONPATH. Loopback, Unix sockets and the test
 # database host stay open; anything else is refused and written down, so a swallowed error is still seen.
@@ -73,12 +73,12 @@ def test_train_and_score_offline(run_cli, train_dir, blocked, tmp_path):
     assert not log.exists(), log.read_text()
 
 
-def test_full_weekly_run_offline(run_cli, db_url, rules_model, blocked, tmp_path):
+def test_full_weekly_run_offline(run_cli, db_url, rules_model, rules_report, blocked, tmp_path):
     """SEC-04, E-SEC-02: import, registration and the weekly run succeed with only the database reachable."""
     env, log = {**blocked[0], "MIZAN_DATABASE_URL": db_url}, blocked[1]
     ok(run_cli("user", "create", "--username", "lead", "--role", "risk_lead", "--password-stdin", env=env, input=PASSWORDS["risk_lead"] + "\n"))
     ok(run_cli("import", "--data", review_book().write(tmp_path / "d"), env=env))
-    ok(run_cli("model", "register", "--model", rules_model, "--approve-as", "lead", env=env))
+    ok(register(run_cli, env, rules_model, rules_report, "lead", PASSWORDS["risk_lead"]))
     ok(run_cli("weekly", "--as-of", T, env=env))
     engine = sa.create_engine(db_url)
     with engine.connect() as c:

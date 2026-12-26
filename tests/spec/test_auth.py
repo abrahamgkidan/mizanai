@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from .support import OFFICER_DISTRICTS, PASSWORDS, T, upload
+from .support import OFFICER_DISTRICTS, PASSWORDS, T, register, upload
 
 ROLES = ("officer", "risk_lead", "auditor", "admin")
 OLA, RA = {"officer", "risk_lead", "auditor"}, {"risk_lead", "auditor"}
@@ -22,6 +22,8 @@ TABLE = {
     ("POST", "/capacity"): {"risk_lead"},
     ("GET", "/reports/performance"): RA,
     ("GET", "/models"): RA,
+    ("GET", "/models/{id}/report"): RA,
+    ("GET", "/monitoring"): RA,
     ("POST", "/models/{id}/approve"): {"risk_lead"},
     ("POST", "/models/{id}/rollback"): {"risk_lead"},
     ("GET", "/imports"): {"risk_lead", "auditor", "admin"},
@@ -69,8 +71,6 @@ def test_permission_table(bank, request_for, method, path, role):
     r = bank.call(role, method, url, token=token, **kw)
     if role not in TABLE[method, path]:
         assert r.status_code == 403, r.text
-    elif path == "/reports/performance":
-        assert r.status_code == 404, "no report was registered"
     elif path.endswith(("/approve", "/rollback")):
         assert r.status_code in (200, 409), r.text
     else:
@@ -236,11 +236,11 @@ def test_session_expires(bank):
     assert bank.call(None, "GET", "/auth/me", token=token).status_code == 401
 
 
-def test_only_a_risk_lead_can_be_named_as_approver(bank, run_cli, rules_model):
-    """SEC-02, contract: `mizan model register --approve-as` refuses other roles."""
+def test_only_a_risk_lead_can_be_named_as_approver(bank, run_cli, second_model):
+    """SEC-02, contract: `mizan model register --approve-as` refuses other roles, also with their right password."""
     before = bank.get("risk_lead", "/models")
     active = [m["id"] for m in before if m["status"] == "active"]
     for who in ("officer", "admin", "nobody-here"):
-        done = run_cli("model", "register", "--model", rules_model, "--approve-as", who, env={"MIZAN_DATABASE_URL": bank.db_url})
-        assert done.returncode != 0
+        env, password = {"MIZAN_DATABASE_URL": bank.db_url}, PASSWORDS.get(who, "Correct-horse-nobody-9")
+        assert register(run_cli, env, *second_model, who, password).returncode == 1
     assert [m["id"] for m in bank.get("risk_lead", "/models") if m["status"] == "active"] == active

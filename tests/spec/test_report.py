@@ -10,7 +10,7 @@ import re
 import numpy as np
 import pytest
 
-from .support import ok, read_scores
+from .support import ok, read_scores, register
 
 
 def make_report(run_cli, book_dir, backtest, out):
@@ -123,10 +123,8 @@ def test_page_loads_nothing_from_outside(made):
     assert not re.search(r"""(src|href)\s*=\s*["']?\s*(https?:)?//|url\(\s*["']?(https?:)?//|@import""", made[1], re.I)
 
 
-def test_api_serves_the_registered_report(bank, run_cli, made, rules_model, tmp_path):
+def test_api_serves_the_registered_report(bank, run_cli, rules_report, second_model):
     """RPT-01, contract: the performance page shows the active model's report.json unchanged."""
-    f = tmp_path / "report.json"
-    f.write_text(json.dumps(made[0]))
-    ok(run_cli("model", "register", "--model", rules_model, "--report", f, "--approve-as", "risk_lead",
-               env={"MIZAN_DATABASE_URL": bank.db_url}))
-    assert bank.get("risk_lead", "/reports/performance") == json.loads(f.read_text())
+    assert bank.get("risk_lead", "/reports/performance") == json.loads(rules_report.read_text())
+    ok(register(run_cli, {"MIZAN_DATABASE_URL": bank.db_url}, *second_model, "risk_lead"))
+    assert bank.get("risk_lead", "/reports/performance") == json.loads(second_model[1].read_text())

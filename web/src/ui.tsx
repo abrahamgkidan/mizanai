@@ -24,9 +24,10 @@ export function usePath() {
   return path;
 }
 
-export function useLoad<T>(path: string) {
-  const [state, set] = useState<{ path: string; data?: T; error?: ApiError }>({ path });
+export function useLoad<T>(path: string | null) {
+  const [state, set] = useState<{ path: string | null; data?: T; error?: ApiError }>({ path });
   const load = useCallback(() => {
+    if (path === null) return;
     let live = true;
     get<T>(path).then((data) => live && set({ path, data }), (error: ApiError) => live && set({ path, error }));
     return () => { live = false; };

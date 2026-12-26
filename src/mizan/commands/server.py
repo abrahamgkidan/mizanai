@@ -5,14 +5,14 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import logging
+import os
 import sys
 from pathlib import Path
 from typing import Any
 
 import sqlalchemy as sa
 
-from mizan import db, jobs, security
+from mizan import db, jobs, logs, security, trail
 from mizan.commands.offline import add_data, iso_date, open_batch
 
 ACTOR = "command line"
@@ -51,6 +51,11 @@ def register(sub: Any) -> None:
     p = sub.add_parser("reproduce", help="score a past run again and compare")
     p.add_argument("--run", dest="run_id", type=int, required=True)
     p.set_defaults(run=reproduce)
+
+    p = sub.add_parser("audit", help="the audit log")
+    s = p.add_subparsers(dest="action", required=True).add_parser("verify", help="check that nobody altered it")
+    s.add_argument("--seal", help="a seal noted earlier, which the log must still contain")
+    s.set_defaults(run=audit_verify)
 
     p = sub.add_parser("source-check", help="confirm that a source account cannot write")
     p.set_defaults(run=source_check)
@@ -116,6 +121,15 @@ def reproduce(a: argparse.Namespace) -> int:
     return 0 if same else 1
 
 
+def audit_verify(a: argparse.Namespace) -> int:
+    found = trail.verify(db.engine(db.url_from_env()), a.seal)
+    if not found["ok"]:
+        print(f"ALTERED: {found['problem']}", file=sys.stderr)
+        return 1
+    print(f"{found['events']} events, nothing altered\nseal: {found['seal']}")
+    return 0
+
+
 def source_check(a: argparse.Namespace) -> int:
     from mizan import source
 
@@ -125,7 +139,8 @@ def source_check(a: argparse.Namespace) -> int:
 
 
 def worker(a: argparse.Namespace) -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    logs.setup()
+    trail.key()
     jobs.work_forever(db.url_from_env())
 
 
@@ -134,5 +149,11 @@ def serve(a: argparse.Namespace) -> None:
 
     from mizan.api import create_app
 
+    logs.setup()
+    trail.key()  # stop now rather than at the first sign-in
+    cert, key = os.environ.get("MIZAN_TLS_CERT") or None, os.environ.get("MIZAN_TLS_KEY") or None
+    if bool(cert) != bool(key):
+        raise RuntimeError("set both MIZAN_TLS_CERT and MIZAN_TLS_KEY, or neither")
     # Request paths hold loan numbers, so there is no access log; views are in the audit log instead.
-    uvicorn.run(create_app(db.url_from_env()), host=a.host, port=a.port, access_log=False, server_header=False)
+    uvicorn.run(create_app(db.url_from_env()), host=a.host, port=a.port, access_log=False, server_header=False,
+                log_config=None, ssl_certfile=cert, ssl_keyfile=key)  # fmt: skip

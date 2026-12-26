@@ -50,6 +50,8 @@ def register_model(url: str, folder: str | Path, report: dict[str, Any] | None, 
                 kept = c.execute(sa.text("SELECT report FROM model_version WHERE id = :i"), {"i": seen}).scalar()
                 if not added and kept != report:
                     raise ValueError(f"model {seen} already has a different report; train a new model version instead")
+                if added:
+                    db.audit(c, actor, "model_report", f"model {seen}")
             return int(seen)
         new = c.execute(
             sa.text(

@@ -87,7 +87,7 @@ The credit-risk lead opens the model's report on **Models** and approves it ther
 approved. The next scoring run uses the new model.
 
 *Roll back* returns to the model that was active before it. The newest list is then scored again with that model, which
-takes about a minute.
+takes about a minute. If it does not happen, **Weekly list** and **Monitoring** show an alert that says what to run.
 
 ## Monitoring
 
@@ -102,9 +102,11 @@ monitoring tools.
 | The data is old | Import this week's export. |
 | Past flags were right less often than the report says | Train and approve a new model, or roll back. |
 
-- *Not measured* is not good news; it means nobody knows. Fewer than 100 scored loans are too few to compare.
-- Whether a flag was right is known only 270 days later. In the first nine months this check says *Not measured*, unless
-  past weeks were scored with `weekly --weeks`.
+- *Not measured* is not good news; it means nobody knows. Fewer than 120 scored loans are too few to compare.
+- Keep finished, restructured and written-off loans in the weekly export. Without them nobody can tell whether past flags
+  were right.
+- Whether a flag was right is known only 270 days later. In the first nine months this check says *Not measured*. Scoring
+  past weeks with `weekly --weeks` helps only if the model's training cut-off is more than 270 days ago.
 - A model trained before this version cannot be compared. Train and approve a new one.
 
 ## Not in this release

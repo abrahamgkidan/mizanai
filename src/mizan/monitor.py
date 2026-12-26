@@ -251,6 +251,12 @@ def latest(c: sa.Connection) -> dict[str, Any]:
     if not rows:
         return {"as_of": None, "run_id": None, "model_id": None, "alerts": [], "inputs": None, "scores": None,
                 "freshness": None, "accuracy": None, "model": None, "history": []}  # fmt: skip
+    # Counted first: the alerts added below depend on the day of looking.
+    history = [
+        {"as_of": r.as_of.isoformat(), "run_id": r.id, "alerts": len(r.result["alerts"]) if r.result else None,
+         "score_shift": r.result["scores"]["shift"] if r.result else None}
+        for r in rows
+    ]  # fmt: skip
     top = rows[0]
     missing = {"status": "not_measured", "note": "This list was not checked. Score it again with `weekly`."}
     result: dict[str, Any] = top.result or {k: dict(missing) for k in ("inputs", "scores", "freshness", "accuracy")} | {
@@ -263,10 +269,5 @@ def latest(c: sa.Connection) -> dict[str, Any]:
         text = f"The newest list is {age} days old. Import this week's export."
         result["alerts"].append({"check": "freshness", "message": text})
     result["model"] = _model(c, top, result["alerts"])
-    history = [
-        {"as_of": r.as_of.isoformat(), "run_id": r.id, "alerts": len(r.result["alerts"]) if r.result else None,
-         "score_shift": r.result["scores"]["shift"] if r.result else None}
-        for r in rows
-    ]  # fmt: skip
     return {"as_of": top.as_of.isoformat(), "run_id": top.id, "model_id": top.model_version_id, **result,
             "history": history}  # fmt: skip

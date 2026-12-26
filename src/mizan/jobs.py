@@ -180,6 +180,7 @@ def _run_weekly(url: str, as_of: str, actor: str, batch_id: int | None) -> int:
         with db.engine(url).begin() as c:
             _still_active(c, model_id)
             c.execute(sa.text("UPDATE scoring_run SET chosen_at = clock_timestamp() WHERE id = :i"), {"i": done})
+            _remember(c, done)
             db.audit(c, actor, "score", f"run {done}", as_of=as_of, repeated=True)
     else:
         scored = score_day(book, model, to_day(as_of))
@@ -190,6 +191,12 @@ def _run_weekly(url: str, as_of: str, actor: str, batch_id: int | None) -> int:
     except Exception as e:  # noqa: BLE001 - the list matters more; the page then says it was not checked
         log.error("run %s could not be monitored: %s", done, type(e).__name__, exc_info=True)
     return done
+
+
+def _remember(c: sa.Connection, run_id: int) -> None:
+    from mizan import adoption  # it needs `review`, which needs this module
+
+    adoption.remember(c, run_id)
 
 
 def _existing(c: sa.Connection, batch_id: int, model_id: int, as_of: str) -> int | None:
@@ -230,6 +237,7 @@ def _save(
         if why:
             cols = ["run_id", "loan_id", "position", "code", "sentence", "period", "evidence"]
             db.copy_in(c, "reason", pd.DataFrame(why, columns=cols))
+        _remember(c, run_id)
         db.audit(c, actor, "score", f"run {run_id}", as_of=as_of, **metrics)
         return run_id
 

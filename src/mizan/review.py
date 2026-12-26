@@ -58,6 +58,37 @@ def latest_run(c: sa.Connection) -> Any:
     return c.execute(q).first()
 
 
+def _whose(user: User | None) -> dict[str, Any]:
+    whole = user is None or user.role != "officer"
+    return {"all": whole, "districts": [] if user is None else list(user.districts)}
+
+
+def _flagged(c: sa.Connection, run: Any, user: User | None) -> Any:
+    return c.execute(
+        sa.text(
+            # The places are given out over the whole bank first, and only then narrowed to the user's districts.
+            f"{_SHOWN} SELECT * FROM ("  # noqa: S608  # nosec B608
+            "SELECT s.loan_id, l.sector, l.district, l.product, s.outstanding, l.currency, s.score, "
+            "r.sentence AS main_reason, coalesce(d.decision, 'none') AS decision_status, "
+            "coalesce(a.records, 0) AS records_set_aside, h.hidden_until, "
+            "row_number() OVER (PARTITION BY h.hidden_until IS NULL "
+            "                   ORDER BY s.score DESC, s.outstanding DESC, s.loan_id) AS place "
+            "FROM loan_score s JOIN loan l ON l.batch_id = :batch AND l.loan_id = s.loan_id "
+            "LEFT JOIN set_aside a ON a.batch_id = :batch AND a.loan_id = s.loan_id "
+            "LEFT JOIN reason r ON r.run_id = s.run_id AND r.loan_id = s.loan_id AND r.position = 0 "
+            f"{_HIDDEN} WHERE s.run_id = :run AND s.flagged) x "
+            "WHERE :all OR district = ANY(:districts) ORDER BY place"
+        ),
+        {"run": run.id, "batch": run.batch_id, **_whose(user), **_HIDE},
+    ).all()
+
+
+def on_list(c: sa.Connection, run: Any) -> list[Any]:
+    """The loans that the whole bank's list of this run holds now."""
+    limit = capacity(c)
+    return [f for f in _flagged(c, run, None) if f.hidden_until is None and f.place <= limit]
+
+
 def worklist(
     c: sa.Connection, user: User, district: str | None, sector: str | None, product: str | None,
     decision_status: str | None,
@@ -75,30 +106,8 @@ def worklist(
     run = latest_run(c)
     if run is None:
         return empty
-    mine = {
-        "run": run.id,
-        "batch": run.batch_id,
-        "all": user.role != "officer",
-        "districts": list(user.districts),
-        **_HIDE,
-    }
-    flagged = c.execute(
-        sa.text(
-            # The places are given out over the whole bank first, and only then narrowed to the user's districts.
-            f"{_SHOWN} SELECT * FROM ("  # noqa: S608  # nosec B608
-            "SELECT s.loan_id, l.sector, l.district, l.product, s.outstanding, l.currency, s.score, "
-            "r.sentence AS main_reason, coalesce(d.decision, 'none') AS decision_status, "
-            "coalesce(a.records, 0) AS records_set_aside, h.hidden_until, "
-            "row_number() OVER (PARTITION BY h.hidden_until IS NULL "
-            "                   ORDER BY s.score DESC, s.outstanding DESC, s.loan_id) AS place "
-            "FROM loan_score s JOIN loan l ON l.batch_id = :batch AND l.loan_id = s.loan_id "
-            "LEFT JOIN set_aside a ON a.batch_id = :batch AND a.loan_id = s.loan_id "
-            "LEFT JOIN reason r ON r.run_id = s.run_id AND r.loan_id = s.loan_id AND r.position = 0 "
-            f"{_HIDDEN} WHERE s.run_id = :run AND s.flagged) x "
-            "WHERE :all OR district = ANY(:districts) ORDER BY place"
-        ),
-        mine,
-    ).all()
+    mine = {"run": run.id, "batch": run.batch_id, **_whose(user)}
+    flagged = _flagged(c, run, user)
     listed = [f for f in flagged if f.hidden_until is None and f.place <= limit]
     weeks = _weeks_flagged(c, [f.loan_id for f in listed])
     items = [{"rank": i, **{k: v for k, v in f._mapping.items() if k not in ("hidden_until", "place")},

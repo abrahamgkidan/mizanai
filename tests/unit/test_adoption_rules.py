@@ -24,8 +24,8 @@ class Book:
 
 
 def judged(*rows):
-    flag = adoption.Flag("L1", "D1", START)
-    adoption._judge(Book(*rows), [flag])
+    flag = adoption.Flag("L1", "D1", START, START - dt.timedelta(days=3))
+    adoption._judge([flag], adoption._decisions(Book(*rows)))
     return flag.reviewed, flag.acted
 
 
@@ -36,7 +36,9 @@ def judged(*rows):
         ([("keep_watching", dt.timedelta(days=7), None)], (True, False)),
         ([("keep_watching", dt.timedelta(days=7, seconds=1), None)], (False, False)),
         ([("contact_borrower", dt.timedelta(days=14), None)], (False, True)),
-        ([("contact_borrower", dt.timedelta(days=-1), None)], (False, False)),
+        ([("contact_borrower", dt.timedelta(days=-4), None)], (False, False)),
+        # Shown between two lists, for example after the limit was raised.
+        ([("contact_borrower", dt.timedelta(days=-3), None)], (True, True)),
         # A late correction speaks for the entry it corrects, and so does a correction of a correction.
         ([("keep_watching", dt.timedelta(days=1), None), ("contact_borrower", dt.timedelta(days=40), 1)], (True, True)),
         (

@@ -25,6 +25,7 @@ class Flag:
     loan_id: str
     district: str
     start: dt.datetime
+    since: dt.datetime  # decisions from here on count: the loan can come onto the page before the next list is made
     reviewed: bool = False
     acted: bool = False
 
@@ -69,37 +70,11 @@ def _day(t: dt.datetime) -> dt.date:
     return t.astimezone(HERE).date()
 
 
-def _flags(c: sa.Connection) -> tuple[list[Any], list[Flag]]:
-    """The counted lists, and every flag that started on one."""
-    made = c.execute(
-        sa.text("SELECT m.id, m.made_at, m.baseline, r.as_of, (SELECT count(*) FROM listed WHERE list_id = m.id) AS n "
-                "FROM list_made m JOIN scoring_run r ON r.id = m.run_id ORDER BY m.made_at, m.id")
-    ).all()  # fmt: skip
-    loans: dict[int, dict[str, str]] = {m.id: {} for m in made}
-    for x in c.execute(sa.text("SELECT list_id, loan_id, district FROM listed")):
-        loans[x.list_id][x.loan_id] = x.district
-    days: dict[dt.date, list[Any]] = {}
-    seen: dict[str, dt.date] = {}
-    for m in made:
-        if m.baseline:
-            seen.update(dict.fromkeys(loans[m.id], m.as_of))
-        else:
-            days.setdefault(_day(m.made_at), []).append(m)
-    counted, flags = [], []
-    for same_day in days.values():
-        last = same_day[-1]
-        counted.append(last)
-        for loan, district in loans[last.id].items():
-            before = seen.get(loan)
-            if before is None or (last.as_of - before).days > QUIET_DAYS:  # as in `evaluate`
-                start = next(m.made_at for m in same_day if loan in loans[m.id])
-                flags.append(Flag(loan, district, start))
-            seen[loan] = last.as_of
-    return counted, flags
+Decisions = dict[str, list[tuple[dt.datetime, str]]]
 
 
-def _judge(c: sa.Connection, flags: list[Flag]) -> None:
-    """Match decisions to flags. A correction speaks for the entry it corrects, at that entry's time."""
+def _decisions(c: sa.Connection) -> Decisions:
+    """Each loan's decisions. A correction speaks for the entry it corrects, at that entry's time."""
     rows = c.execute(sa.text("SELECT id, loan_id, decision, created_at, corrects_id FROM review_decision ORDER BY id"))
     first: dict[int, int] = {}
     entries: dict[int, list[Any]] = {}  # first entry: [loan, time, decision of the last correction]
@@ -109,14 +84,59 @@ def _judge(c: sa.Connection, flags: list[Flag]) -> None:
             entries[root] = [d.loan_id, d.created_at, d.decision]
         else:
             entries[root][2] = d.decision
-    by_loan: dict[str, list[tuple[dt.datetime, str]]] = {}
+    by_loan: Decisions = {}
     for loan, at, decision in entries.values():
         by_loan.setdefault(loan, []).append((at, decision))
+    return by_loan
+
+
+def _flags(c: sa.Connection, decisions: Decisions) -> tuple[list[Any], list[Flag]]:
+    """The counted lists, and every flag that started on one."""
+    rows = c.execute(
+        sa.text("SELECT m.id, m.made_at, m.baseline, r.as_of, l.loan_id, l.district FROM list_made m "
+                "JOIN scoring_run r ON r.id = m.run_id LEFT JOIN listed l ON l.list_id = m.id ORDER BY m.made_at, m.id")
+    )  # fmt: skip
+    made: dict[int, Any] = {}
+    loans: dict[int, dict[str, str]] = {}
+    for x in rows:
+        made[x.id] = x
+        on = loans.setdefault(x.id, {})
+        if x.loan_id is not None:
+            on[x.loan_id] = x.district
+    days: dict[dt.date, list[Any]] = {}
+    seen: dict[str, dt.date] = {}
+    since: dt.datetime | None = None
+    for m in made.values():
+        if m.baseline:
+            seen.update(dict.fromkeys(loans[m.id], m.as_of))
+            since = m.made_at
+        else:
+            days.setdefault(_day(m.made_at), []).append(m)
+    counted, flags = [], []
+    for same_day in days.values():
+        last = same_day[-1]
+        counted.append({"as_of": last.as_of.isoformat(), "made_at": last.made_at, "listed": len(loans[last.id])})
+        shown = dict(loans[last.id])
+        for m in same_day[:-1]:  # a review can take a loan off the list before it is made again
+            for loan, district in loans[m.id].items():
+                if any(m.made_at <= at <= last.made_at for at, _ in decisions.get(loan, [])):
+                    shown.setdefault(loan, district)
+        for loan, district in shown.items():
+            before = seen.get(loan)
+            if before is None or (last.as_of - before).days > QUIET_DAYS:  # as in `evaluate`
+                start = next(m.made_at for m in same_day if loan in loans[m.id])
+                flags.append(Flag(loan, district, start, since or start))
+            seen[loan] = last.as_of
+        since = last.made_at
+    return counted, flags
+
+
+def _judge(flags: list[Flag], decisions: Decisions) -> None:
     for f in flags:
-        for at, decision in by_loan.get(f.loan_id, []):
-            age = at - f.start
-            f.reviewed |= dt.timedelta(0) <= age <= dt.timedelta(days=REVIEW_DAYS)
-            f.acted |= decision in ACTIONS and dt.timedelta(0) <= age <= dt.timedelta(days=ACT_DAYS)
+        for at, decision in decisions.get(f.loan_id, []):
+            if at >= f.since:
+                f.reviewed |= at - f.start <= dt.timedelta(days=REVIEW_DAYS)
+                f.acted |= decision in ACTIONS and at - f.start <= dt.timedelta(days=ACT_DAYS)
 
 
 def _share(flags: Iterable[Flag], what: str, days: int, now: dt.datetime) -> dict[str, Any]:
@@ -133,9 +153,10 @@ def monthly(c: sa.Connection, month: str | None) -> dict[str, Any]:
     month = month or this_month
     if month > this_month:
         raise BadInput("this month has not begun")
-    lists, flags = _flags(c)
-    _judge(c, flags)
-    since = _day(lists[0].made_at) if lists else None
+    decisions = _decisions(c)
+    lists, flags = _flags(c, decisions)
+    _judge(flags, decisions)
+    since = _day(lists[0]["made_at"]) if lists else None
     mine = [f for f in flags if f"{_day(f.start):%Y-%m}" == month]
     targets = _targets(c)
 
@@ -158,15 +179,14 @@ def monthly(c: sa.Connection, month: str | None) -> dict[str, Any]:
     if since is None:
         notes.append("No list has been made since counting began.")
     elif f"{since:%Y-%m}" == month:
-        notes.append(f"Counting began on {since:%-d %B %Y}. Loans that were on an earlier list are left out.")
+        notes.append(f"Counting began on {since:%-d %B %Y}. Loans flagged on the list shown before that are left out.")
     return {
         "month": month,
         "from": first.isoformat(),
         "to": (after - dt.timedelta(days=1)).isoformat(),
         "counted_since": since.isoformat() if since else None,
         "months": _months(since, _day(now)),
-        "lists": [{"as_of": m.as_of.isoformat(), "made_at": m.made_at.isoformat(), "listed": m.n}
-                  for m in lists if f"{_day(m.made_at):%Y-%m}" == month],
+        "lists": [{**m, "made_at": m["made_at"].isoformat()} for m in lists if f"{_day(m['made_at']):%Y-%m}" == month],
         "flags": len(mine),
         "reviewed": against("reviewed", REVIEW_DAYS),
         "acted": against("acted", ACT_DAYS),

@@ -165,14 +165,14 @@ How the weekly list was used, by the month in which each flag was first shown. D
 
 - **Lists.** Each time a list for the newest date is made, the loans on it are kept: flagged, within the review limit and
   not hidden at that moment. Of several made on one day the last one counts, together with any loan that was on an earlier
-  one and got a decision before the last was made: the review may be what took it off. Scoring an older date makes no such
-  list.
+  one and got a decision between the two: the review may be what took it off. `listed` is the number on the last one.
+  Scoring an older date makes no such list.
 - **Flag.** A loan's first appearance on a counted list after 90 days without one, by list date, as in SPEC section 5. It
   starts when the loan was first listed that day. A loan that stays on the list for ten weeks is one flag. Its district is
   the one it had then.
 - **Reviewed.** Any decision on the loan within 7 days after the flag started. **Acted on.** A decision to contact the
   borrower or prepare a restructuring within 14 days. A decision made before the flag started counts too, if it is newer
-  than the counted list before (or the list on screen at the upgrade): a loan can come onto the page between two lists,
+  than the counted list before (or the list on screen at the upgrade; before the very first list none counts): a loan can come onto the page between two lists,
   when the review limit is raised or another loan is hidden. A corrected entry counts at its own time but with the
   decision of its last correction.
 - `of` counts the flags whose days have passed; `done` those of them that were reviewed or acted on in time; `waiting` the
@@ -201,7 +201,7 @@ filters used and the number of loans. No borrower ID is in a file. Before the fi
 - **Monthly report, XLSX.** Sheets `Report` (`Measure`, `Done`, `Of`, `Share`, `Waiting`, `Target`, `Status`), `Districts` (`District`, `Flags`,
   `Reviewed`, `Reviewed of`, `Reviewed share`, `Acted on`, `Acted on of`, `Acted on share`), `Lists` (`Records as of`, `Made at`, `Loans`) and `About`.
 - **PDF.** The same tables on A4 pages, with the same words as the page, a page number, and who exported it and when on every page.
-- A PDF of the list holds at most 2,000 loans; above that it is refused with 422, and XLSX has them all.
+- A PDF of the list holds at most 2,000 loans in its first table; above that it is refused with 422, and XLSX has them all.
 - Numbers are numbers in XLSX. Text from the lender is always text, never a formula, and in XLSX exactly as it was sent. Ethiopic script is shown as such.
 
 ## Models (MLO-04, MLO-05)

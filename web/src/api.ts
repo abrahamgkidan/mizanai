@@ -59,6 +59,14 @@ export interface Monitoring {
   model: Check & { active_id: number };
   history: { as_of: string; run_id: number; alerts: number | null; score_shift: number | null }[];
 }
+interface Share { done: number; of: number; share: number | null; waiting: number }
+export interface Goal extends Share { days: number; target: number; status: "met" | "below" | "not_known" }
+export interface Monthly {
+  month: string; counted_since: string | null; months: string[]; flags: number; reviewed: Goal; acted: Goal; notes: string[];
+  lists: { as_of: string; made_at: string; listed: number }[];
+  districts: { district: string; flags: number; reviewed: Share; acted: Share }[];
+  targets: { reviewed: number; acted: number; signed_by: string | null; signed_on: string | null; set_by: string | null };
+}
 export interface Batch {
   id: number; status: "accepted" | "rejected"; created_at: string; rows_total: number; rows_defective: number;
   defects: Record<string, number>; is_current: boolean;

@@ -108,3 +108,4 @@ form.limit { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin
 .attention p { margin: 4px 0; } .attention small { color: var(--soft); white-space: nowrap; } .attention button { flex: none; }
 @media (max-width: 1240px) { .attention { margin: 18px 28px 0; } }
 @media (max-width: 860px) { .attention { margin: 14px 16px 0; } }
+.export { display: flex; gap: 12px; margin: 4px 0 0; color: var(--soft); } .pick { display: flex; gap: 18px; align-items: flex-end; } .pick .export { margin-bottom: 9px; }

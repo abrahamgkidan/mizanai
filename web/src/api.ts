@@ -56,6 +56,7 @@ export interface Monitoring {
     from?: string | null; to?: string | null; flags?: number; correct_flags?: number; expected_precision?: number | null;
     problem_loans?: number; caught?: number; expected_recall?: number | null;
   };
+  model: Check & { active_id: number };
   history: { as_of: string; run_id: number; alerts: number | null; score_shift: number | null }[];
 }
 export interface Batch {

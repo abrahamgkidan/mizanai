@@ -251,3 +251,21 @@ def to_html(r: dict[str, Any]) -> str:
         f"{p['outcomes_to']}.</p><ul>{notes}</ul>{main}{seg}"
         f"<h2>Problem loans that were missed ({len(r['missed_problem_loans'])})</h2>{lost}</html>"
     )
+
+
+def is_full(r: dict[str, Any]) -> bool:
+    """Has it everything the approval page and the monitoring rely on?"""
+    try:
+        sides = [r[k] for k in ("model", "rules", "rules_same_alerts")]
+        needed = [r["period"][k] for k in ("from", "to", "outcomes_to")] + [
+            s[k] for s in sides for k in ("counts", "ci95")
+        ]
+        figures = [r["model"]["metrics"][k] for k in ("precision", "recall_before_miss")]
+        lists = [r["notes"], r["missed_problem_loans"], *r["segments"].values()]
+    except (KeyError, TypeError, AttributeError):
+        return False
+    return (
+        None not in needed
+        and all(isinstance(x, int | float) for x in figures)
+        and all(isinstance(x, list) for x in lists)
+    )

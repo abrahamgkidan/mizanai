@@ -16,6 +16,7 @@ import pandas as pd
 import sqlalchemy as sa
 
 from mizan import db, monitor, runs
+from mizan import report as reporting
 from mizan.dates import to_day, to_iso
 from mizan.model import SEED, Model, unpack
 from mizan.scoring import OUTPUT_COLUMNS, Scored, score_day
@@ -30,6 +31,10 @@ class Conflict(ValueError):
     """The request does not fit the current state."""
 
 
+class ModelChanged(Exception):
+    """Another model became active while this one was scoring."""
+
+
 # ---------- models ----------
 
 
@@ -41,6 +46,8 @@ def register_model(url: str, folder: str | Path, report: dict[str, Any] | None, 
     record = json.loads((folder / "run.json").read_text(encoding="utf-8"))
     if report is not None and report.get("model_sha256") != meta["sha256"]:
         raise ValueError("this report was not made with this model")
+    if report is not None and not reporting.is_full(report):
+        raise ValueError("this file is not a full back-test report; make it with `mizan report`")
     with db.engine(url).begin() as c:
         seen = c.execute(sa.text("SELECT id FROM model_version WHERE sha256 = :s"), {"s": meta["sha256"]}).scalar()
         if seen is not None:
@@ -140,6 +147,22 @@ def check_date(as_of: str, recorded: Iterable[int], due: Iterable[int]) -> None:
 
 def run_weekly(url: str, as_of: str, actor: str = "system", batch_id: int | None = None) -> int:
     """Score the current batch with the active model. Asking again returns the finished run and shows it."""
+    for _ in range(3):
+        try:
+            return _run_weekly(url, as_of, actor, batch_id)
+        except ModelChanged:
+            log.info("the active model changed while scoring; starting again")
+    raise Conflict("the active model keeps changing; score again later")
+
+
+def _still_active(c: sa.Connection, model_id: int) -> None:
+    """Holds the model in place until this transaction ends, so a list is never shown from a model just rolled back."""
+    q = "SELECT 1 FROM model_version WHERE id = :i AND status = 'active' FOR SHARE"
+    if c.execute(sa.text(q), {"i": model_id}).scalar() is None:
+        raise ModelChanged
+
+
+def _run_weekly(url: str, as_of: str, actor: str, batch_id: int | None) -> int:
     with db.engine(url).connect() as c:
         batch = c.execute(sa.text("SELECT id, fingerprint FROM import_batch WHERE is_current")).first()
         model_id = c.execute(sa.text("SELECT id FROM model_version WHERE status = 'active'")).scalar()
@@ -155,6 +178,7 @@ def run_weekly(url: str, as_of: str, actor: str = "system", batch_id: int | None
     check_date(as_of, np.unique(book.p_recorded), book.due)
     if done is not None:
         with db.engine(url).begin() as c:
+            _still_active(c, model_id)
             c.execute(sa.text("UPDATE scoring_run SET chosen_at = clock_timestamp() WHERE id = :i"), {"i": done})
             db.audit(c, actor, "score", f"run {done}", as_of=as_of, repeated=True)
     else:
@@ -187,6 +211,7 @@ def _save(
                       metrics, _digest(rows), SEED)  # fmt: skip
     with db.engine(url).begin() as c:
         c.execute(sa.text("SELECT pg_advisory_xact_lock(7302)"))
+        _still_active(c, model_id)
         if (done := _existing(c, batch_id, model_id, as_of)) is not None:
             return done
         run_id = int(

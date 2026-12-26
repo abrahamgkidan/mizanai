@@ -118,6 +118,11 @@ def _report(b):
     b.get("auditor", "/reports/performance")
 
 
+def _targets(b):
+    body = {"reviewed": 0.7, "acted": 0.25, "signed_by": "Test signer", "signed_on": "2024-01-31"}
+    assert b.call("risk_lead", "POST", "/targets", json=body).status_code == 200
+
+
 def _decide(b):
     body = {"decision": "keep_watching", "note": f"BBAD00 rang; {PASSWORDS['officer']}"}
     assert b.call("officer", "POST", "/loans/BAD00/decisions", json=body).status_code == 201
@@ -171,6 +176,8 @@ KINDS = {
         "^set_capacity$",
         "",
     ),
+    "monthly_report": (lambda b, **k: b.get("auditor", "/reports/monthly"), "auditor", "view", ""),
+    "targets": (lambda b, **k: _targets(b), "risk_lead", "^set_targets$", ""),
 }
 
 
@@ -201,11 +208,11 @@ def test_each_kind_of_event_is_recorded(bank, candidate, tmp_path, kind):
 def test_weekly_list_and_report_views_can_be_told_apart(bank):
     """SEC-05: the event says what was viewed."""
     start = last_id(bank)
-    for path in ("/worklist", "/loans/BAD00"):
+    for path in ("/worklist", "/loans/BAD00", "/reports/monthly"):
         bank.get("auditor", path)
     _report(bank)
     seen = [(e.action, e.object) for e in events(bank, start) if e.actor == "auditor" and "sign" not in e.action]
-    assert len(seen) == len(set(seen)) == 3, seen
+    assert len(seen) == len(set(seen)) == 4, seen
 
 
 def test_command_line_and_scoring_events(bank, run_cli):

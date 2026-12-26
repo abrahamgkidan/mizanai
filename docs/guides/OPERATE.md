@@ -40,8 +40,11 @@ The same on the server: `docker compose run --rm tool audit verify --seal 1204-9
 
 A seal protects the events **up to that seal**. Someone who controls the database and kept an older copy can put newer events
 back to that copy unseen, so check often. Someone with full control of the server also holds the key in `secrets/audit_key`
-and could rebuild the newer part of the log. An *Audit sealed* event should appear only once, at the first install or the
-upgrade to this version; a second one means the log was signed again, which is right only after restoring an older backup.
+and could rebuild the newer part of the log.
+
+Right after the first install, or the upgrade to this version, note the first seal and the number and date of the *Audit sealed* event. If
+that event later has another number or date, or there is a second one, the log was signed again. That is right only after
+restoring a backup from before this version.
 
 ## Useful commands
 

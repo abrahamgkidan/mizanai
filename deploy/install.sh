@@ -10,12 +10,13 @@ docker load -q -i images.tar
 # Each secret is made once. An upgrade adds only those that are missing.
 umask 077
 mkdir -p secrets
-if [ ! -f secrets/audit_key ]; then
+if [ ! -s secrets/audit_key ]; then
   if [ -f secrets/database_cert ]; then
     echo "secrets/audit_key is missing. Put it back from your copy: the audit log cannot be checked with a new one." >&2
     exit 1
   fi
-  openssl rand -hex 32 > secrets/audit_key
+  key=$(openssl rand -hex 32) # first into a variable, so a failure leaves no empty file
+  printf '%s\n' "$key" > secrets/audit_key
 fi
 if [ ! -f secrets/database_password ]; then
   password=$(openssl rand -hex 24)

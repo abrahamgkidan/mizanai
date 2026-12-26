@@ -12,7 +12,7 @@ from typing import Any
 
 import sqlalchemy as sa
 
-from mizan import db, jobs, logs, security, trail
+from mizan import db, jobs, logs, monitor, security, trail
 from mizan.commands.offline import add_data, iso_date, open_batch
 
 ACTOR = "command line"
@@ -44,13 +44,16 @@ def register(sub: Any) -> None:
     s = p.add_subparsers(dest="action", required=True).add_parser("register")
     s.add_argument("--model", required=True)
     s.add_argument("--report", help="report.json from `mizan report`")
-    s.add_argument("--approve-as", metavar="USER", help="the credit-risk lead who approved the report")
+    s.add_argument("--approve-as", metavar="USER", help="the credit-risk lead who approves the report")
+    s.add_argument("--password-stdin", action="store_true", help="that lead's password, needed with --approve-as")
     s.set_defaults(run=model_register)
 
     p = sub.add_parser("weekly", help="score the current batch")
     p.add_argument("--as-of", required=True, type=iso_date)
     p.add_argument("--weeks", type=int, default=1)
     p.set_defaults(run=weekly)
+
+    sub.add_parser("monitor", help="is the model still sound? exit 1 on an alert").set_defaults(run=monitoring)
 
     p = sub.add_parser("reproduce", help="score a past run again and compare")
     p.add_argument("--run", dest="run_id", type=int, required=True)
@@ -103,15 +106,26 @@ def import_batch(a: argparse.Namespace) -> int:
     return 0
 
 
+def _confirm_lead(url: str, username: str, password: str) -> None:
+    """The approval is the lead's own act, so they sign in for it (MLO-04)."""
+    with db.engine(url).begin() as c:  # committed in every case, so wrong passwords count towards the lock
+        _, token = security.sign_in(c, username, password)
+        user = security.user_for(c, token) if token else None
+        if token:
+            security.sign_out(c, token)
+    if user is None or user.role != "risk_lead":
+        raise ValueError("only an active credit-risk lead can approve a model, with their own password")
+
+
 def model_register(a: argparse.Namespace) -> int:
+    if a.approve_as and not a.password_stdin:
+        raise ValueError("--approve-as needs --password-stdin and the lead's own password")
     url = db.url_from_env()
     report = json.loads(Path(a.report).read_text(encoding="utf-8")) if a.report else None
     model_id = jobs.register_model(url, a.model, report, ACTOR)
     if a.approve_as:
+        _confirm_lead(url, a.approve_as, sys.stdin.readline().rstrip("\n"))
         with db.engine(url).begin() as c:
-            q = sa.text("SELECT role FROM app_user WHERE username = :u AND active")
-            if c.execute(q, {"u": a.approve_as}).scalar() != "risk_lead":
-                raise ValueError("only an active credit-risk lead can approve a model")
             q = sa.text("SELECT status FROM model_version WHERE id = :i")
             if c.execute(q, {"i": model_id}).scalar() != "active":  # approving twice changes nothing
                 jobs.approve_model(c, model_id, a.approve_as)
@@ -124,6 +138,21 @@ def weekly(a: argparse.Namespace) -> int:
     for day in jobs.weekly_dates(a.as_of, max(1, a.weeks)):
         print(f"{day}: run {jobs.run_weekly(url, day, ACTOR)}")
     return 0
+
+
+def monitoring(a: argparse.Namespace) -> int:
+    with db.engine(db.url_from_env()).connect() as c:
+        found = monitor.latest(c)
+    if found["as_of"] is None:
+        print("nothing has been scored yet")
+        return 1
+    print(f"list of {found['as_of']}, model {found['model_id']}")
+    for name in ("inputs", "scores", "freshness", "accuracy"):
+        note = found[name]["note"]
+        print(f"  {name}: {found[name]['status'].replace('_', ' ')}{f'. {note}' if note else ''}")
+    for x in found["alerts"]:
+        print(f"ALERT {x['check']}: {x['message']}")
+    return 1 if found["alerts"] else 0
 
 
 def reproduce(a: argparse.Namespace) -> int:

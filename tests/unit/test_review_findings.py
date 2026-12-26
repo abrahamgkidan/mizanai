@@ -35,7 +35,8 @@ def as_known(src, out, day):
 def add_model(url, tmp, threshold, note=""):
     save_model(Model("rules", threshold, info={"note": note}), tmp)
     (tmp / "run.json").write_text(json.dumps({"metrics": {}}))
-    return jobs.register_model(url, tmp, None, "test")
+    sha = json.loads((tmp / "model.json").read_text())["sha256"]
+    return jobs.register_model(url, tmp, {"model_sha256": sha}, "test")
 
 
 @pytest.fixture(scope="module")

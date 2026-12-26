@@ -8,7 +8,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 
 const { BASE_URL, OFFICER, PASSWORD, SHOTS } = process.env;
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 1360, height: 900 } });
 const outside = [], problems = [];
 page.on("request", (r) => { if (!r.url().startsWith(BASE_URL) && !r.url().startsWith("data:")) outside.push(r.url()); });
 page.on("pageerror", (e) => problems.push(String(e)));

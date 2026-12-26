@@ -11,9 +11,10 @@ x-app: &app
   security_opt: ["no-new-privileges:true"]
   environment: &env
     MIZAN_DATABASE_URL_FILE: /run/secrets/database_url
-    MIZAN_HTTPS: ${MIZAN_HTTPS:-0}
+    MIZAN_DATABASE_CA: /run/secrets/database_cert
+    MIZAN_AUDIT_KEY_FILE: /run/secrets/audit_key
     MIZAN_MAPPING: ${MIZAN_MAPPING:-}
-  secrets: [database_url]
+  secrets: [database_url, database_cert, audit_key]
   volumes:
     - ${MIZAN_EXPORTS:-./exports}:/exports:ro   # the lender's files: read only (SEC-03)
     - ${MIZAN_WORK:-./work}:/work
@@ -31,7 +32,16 @@ services:
       POSTGRES_USER: mizan
       POSTGRES_DB: mizan
       POSTGRES_PASSWORD_FILE: /run/secrets/database_password
-    secrets: [database_password]
+    secrets: [database_password, database_cert, database_key]
+    tmpfs: ["/tmp"]
+    # PostgreSQL wants its key in a private file. Its log leaves out failed statements and their values (SEC-06).
+    entrypoint:
+      - sh
+      - -c
+      - >
+        umask 077 && cat /run/secrets/database_key > /tmp/database_key && exec docker-entrypoint.sh postgres
+        -c ssl=on -c ssl_cert_file=/run/secrets/database_cert -c ssl_key_file=/tmp/database_key
+        -c log_min_messages=log -c log_min_error_statement=panic -c log_error_verbosity=terse
     volumes: ["database:/var/lib/postgresql/data"]
     networks: [inside]
     healthcheck:
@@ -41,10 +51,12 @@ services:
 
   web:
     <<: *app
+    environment: {<<: *env, MIZAN_TLS_CERT: /run/secrets/web_cert, MIZAN_TLS_KEY: /run/secrets/web_key}
+    secrets: [database_url, database_cert, audit_key, web_cert, web_key]
     networks: [inside, door]
     ports: ["${MIZAN_LISTEN:-127.0.0.1:8000}:8000"]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import ssl, urllib.request as u; u.urlopen('https://127.0.0.1:8000/api/health', timeout=3, context=ssl._create_unverified_context())"]
       interval: 10s
       retries: 12
 
@@ -73,3 +85,8 @@ volumes:
 secrets:
   database_password: {file: ./secrets/database_password}
   database_url: {file: ./secrets/database_url}
+  database_cert: {file: ./secrets/database_cert}
+  database_key: {file: ./secrets/database_key}
+  audit_key: {file: ./secrets/audit_key}
+  web_cert: {file: ./secrets/web_cert}
+  web_key: {file: ./secrets/web_key}

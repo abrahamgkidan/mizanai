@@ -50,6 +50,8 @@ def register_model(url: str, folder: str | Path, report: dict[str, Any] | None, 
                 kept = c.execute(sa.text("SELECT report FROM model_version WHERE id = :i"), {"i": seen}).scalar()
                 if not added and kept != report:
                     raise ValueError(f"model {seen} already has a different report; train a new model version instead")
+                if added:
+                    db.audit(c, actor, "model_report", f"model {seen}")
             return int(seen)
         new = c.execute(
             sa.text(
@@ -146,6 +148,7 @@ def run_weekly(url: str, as_of: str, actor: str = "system", batch_id: int | None
     if done is not None:
         with db.engine(url).begin() as c:
             c.execute(sa.text("UPDATE scoring_run SET chosen_at = clock_timestamp() WHERE id = :i"), {"i": done})
+            db.audit(c, actor, "score", f"run {done}", as_of=as_of, repeated=True)
         return done
     scored = score_day(book, model, to_day(as_of))
     return _save(url, scored, batch.id, batch.fingerprint, model_id, model, as_of, actor)
@@ -237,8 +240,9 @@ def run_pending(url: str) -> int:
                 run_weekly(url, job.payload["as_of"], job.payload.get("actor", "system"), job.payload.get("batch_id"))
             except Exception as e:  # noqa: BLE001 - one bad job must not stop the queue
                 # Our own messages carry no loan data; anything else is named by type only (SEC-06).
-                error = str(e) if isinstance(e, (RuntimeError, Conflict)) else type(e).__name__
-                log.error("job %s failed: %s", job.id, error)
+                ours = isinstance(e, (RuntimeError, Conflict))
+                error = str(e) if ours else type(e).__name__
+                log.error("job %s failed: %s", job.id, error, exc_info=not ours)
             c.execute(
                 sa.text("UPDATE job SET status = :s, error = :e, finished_at = now() WHERE id = :i"),
                 {"s": "failed" if error else "done", "e": error, "i": job.id},
@@ -250,7 +254,7 @@ def work_forever(url: str, pause: float = 5.0) -> None:
         try:
             run_pending(url)
         except sa.exc.SQLAlchemyError as e:
-            log.error("queue unavailable: %s", type(e).__name__)
+            log.error("queue unavailable: %s", type(e).__name__, exc_info=True)
         time.sleep(pause)
 
 

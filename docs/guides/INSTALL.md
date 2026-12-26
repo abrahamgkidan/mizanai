@@ -8,6 +8,13 @@ the public key `mizan.pub.pem`.
 
 > Load no real borrower data until compliance sign-off is in writing (SEC-08).
 
+## Encrypt the disk
+
+MizanAI stores loan data in Docker's data folder (usually `/var/lib/docker`) and in the folder you unpack below. Both, and
+any swap space, must be on an encrypted disk before real data is loaded (SEC-06). Use LUKS when the server is set up.
+`install.sh` warns when it cannot see such a disk. It cannot see encryption done by the disk itself or by the virtual
+machine's host; if you rely on that, have the bank's security team confirm it in writing.
+
 ## 1. Check the bundle
 
 Do this before you unpack it. Use the key that reached you separately, never one that came with the bundle.
@@ -28,7 +35,8 @@ cd mizan-0.1.0
 ./install.sh
 ```
 
-The script loads the images, makes a database password in `secrets/`, creates the database and starts the service.
+The script loads the images, makes the passwords, keys and certificates in `secrets/`, creates the database and starts
+the service. Traffic between MizanAI and its database is encrypted too.
 The folder you unpacked is the installation. Keep it. All commands below run inside it.
 
 ## 3. Create the first accounts
@@ -75,20 +83,21 @@ docker compose run --rm tool import --data /exports
 docker compose run --rm tool weekly --as-of 2025-03-31 --weeks 12
 ```
 
-Open http://127.0.0.1:8000 on the server and sign in as the officer. The weekly list is ready.
+Open https://127.0.0.1:8000 on the server and sign in as the officer. The browser warns about the certificate, because the
+installer made it itself; step 6 replaces it. The weekly list is ready.
 
 ## 6. Let other computers in
 
-By default only the server itself can open the page. Traffic is not encrypted by MizanAI in this release, so put the
-bank's own HTTPS gateway in front of it. Then create a file named `.env` beside `compose.yaml` and run
-`docker compose up -d`:
+By default only the server itself can open the page.
 
-```
-MIZAN_HTTPS=1
-MIZAN_LISTEN=127.0.0.1:8000
-```
+1. Ask the bank's IT team for a certificate for the server's name. Put it, with any intermediate certificates after it, in
+   `secrets/web_cert`, and its key, without a pass phrase, in `secrets/web_key`. Both are PEM files. Run
+   `chmod 444 secrets/web_*`; the folder itself stays closed to others.
+2. Create a file named `.env` beside `compose.yaml` with the address to listen on: `MIZAN_LISTEN=0.0.0.0:443`
+3. Run `docker compose up -d --force-recreate web`.
 
-`MIZAN_HTTPS=1` makes browsers send the sign-in cookie over HTTPS only. Do not open port 8000 to the network directly.
+Do not teach people to click past a certificate warning. Renew the certificate before it ends, in the same way.
+If the bank uses its own gateway, let it connect to MizanAI over HTTPS.
 
 ## 7. If the lender's column names differ
 
@@ -104,4 +113,6 @@ codes:   {loans: {sector: {"01": agriculture}}}        # the lender's code: our 
 ## Upgrade
 
 Take a backup (see BACKUP.md). Check the new bundle as in step 1. Unpack the new bundle, copy `secrets/`, `.env`, `exports/` and `work/` into it, and run
-its `install.sh`. The database is kept. Scores and decisions are never rewritten by an upgrade.
+its `install.sh`. It adds any secret that is new in this version. The database is kept.
+From the first R1 version: the address now starts with `https://`, `MIZAN_HTTPS` in `.env` is no longer needed, and a
+gateway must connect over HTTPS. Then note the first audit seal (OPERATE.md). Scores and decisions are never rewritten by an upgrade.

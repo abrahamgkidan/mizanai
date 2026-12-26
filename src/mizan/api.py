@@ -13,12 +13,24 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Cookie, Depends, FastAPI, Form, Header, HTTPException, Request, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    Cookie,
+    Depends,
+    FastAPI,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 
-from mizan import db, jobs, review, security
+from mizan import db, jobs, review, security, trail
 from mizan.ingest import BadInput, Mapping, read_batch
 from mizan.security import User
 
@@ -134,7 +146,7 @@ def login(body: Login, response: Response, request: Request) -> dict[str, Any]:
         raise HTTPException(401, "the username or password is wrong")
     response.set_cookie(
         COOKIE, token, httponly=True, samesite="strict", path="/", max_age=security.SESSION_HOURS * 3600,
-        secure=os.environ.get("MIZAN_HTTPS", "0") == "1",
+        secure=os.environ.get("MIZAN_HTTPS", "0") == "1" or bool(os.environ.get("MIZAN_TLS_CERT")),
     )  # fmt: skip
     return _me(user)
 
@@ -168,7 +180,9 @@ def get_worklist(
         "none", "keep_watching", "contact_borrower", "prepare_restructuring", "not_a_concern"
     ] | None = None,
 ) -> dict[str, Any]:  # fmt: skip
-    return review.worklist(c, user, district, sector, product, decision_status)
+    found = review.worklist(c, user, district, sector, product, decision_status)
+    db.audit(c, user.username, "view", "weekly list", as_of=found["as_of"])
+    return found
 
 
 @r.get("/loans/{loan_id}")
@@ -198,6 +212,7 @@ def performance(user: LeadOrAuditor, c: Db) -> dict[str, Any]:
     report = c.execute(sa.text("SELECT report FROM model_version WHERE status = 'active'")).scalar()
     if report is None:
         raise HTTPException(404, "the active model has no back-test report")
+    db.audit(c, user.username, "view", "performance report")
     return report
 
 
@@ -290,6 +305,13 @@ def audit_log(user: Auditor, c: Db, limit: int = 200) -> dict[str, Any]:
     q = sa.text("SELECT id, at, actor, action, object, detail FROM audit_event ORDER BY id DESC LIMIT :n")
     rows = c.execute(q, {"n": max(1, min(limit, 1000))})
     return {"items": [{**a._mapping, "at": a.at.isoformat()} for a in rows]}
+
+
+@r.get("/audit/check")
+def audit_check(
+    user: Auditor, request: Request, seal: Annotated[str | None, Query(max_length=100)] = None
+) -> dict[str, Any]:
+    return trail.verify(db.engine(request.app.state.url), seal or None)
 
 
 @r.get("/users")

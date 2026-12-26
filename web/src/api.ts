@@ -50,6 +50,7 @@ export interface Batch {
   defects: Record<string, number>; is_current: boolean;
   scoring: { as_of: string; status: "queued" | "done" | "failed"; error: string | null } | null;
 }
+export interface AuditCheck { ok: boolean; events: number; seal: string | null; problem: string | null }
 export interface AuditItem { id: number; at: string; actor: string; action: string; object: string; detail: object }
 
 export class ApiError extends Error {

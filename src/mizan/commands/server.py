@@ -5,14 +5,14 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import logging
+import os
 import sys
 from pathlib import Path
 from typing import Any
 
 import sqlalchemy as sa
 
-from mizan import db, jobs, security
+from mizan import db, jobs, logs, security, trail
 from mizan.commands.offline import add_data, iso_date, open_batch
 
 ACTOR = "command line"
@@ -24,7 +24,11 @@ def register(sub: Any) -> None:
     s.add_parser("upgrade").set_defaults(run=lambda a: db.upgrade(db.url_from_env()))
 
     p = sub.add_parser("user", help="manage accounts")
-    s = p.add_subparsers(dest="action", required=True).add_parser("create")
+    actions = p.add_subparsers(dest="action", required=True)
+    s = actions.add_parser("block", help="close an account and end its sessions")
+    s.add_argument("--username", required=True)
+    s.set_defaults(run=user_block)
+    s = actions.add_parser("create")
     s.add_argument("--username", required=True)
     s.add_argument("--role", required=True, choices=security.ROLES)
     s.add_argument("--district", nargs="*", default=[])
@@ -52,6 +56,11 @@ def register(sub: Any) -> None:
     p.add_argument("--run", dest="run_id", type=int, required=True)
     p.set_defaults(run=reproduce)
 
+    p = sub.add_parser("audit", help="the audit log")
+    s = p.add_subparsers(dest="action", required=True).add_parser("verify", help="check that nobody altered it")
+    s.add_argument("--seal", help="a seal noted earlier, which the log must still contain")
+    s.set_defaults(run=audit_verify)
+
     p = sub.add_parser("source-check", help="confirm that a source account cannot write")
     p.set_defaults(run=source_check)
 
@@ -70,6 +79,13 @@ def user_create(a: argparse.Namespace) -> int:
         except FileExistsError as e:
             raise ValueError(str(e)) from e
     print(f"created {a.username} ({a.role})")
+    return 0
+
+
+def user_block(a: argparse.Namespace) -> int:
+    with db.engine(db.url_from_env()).begin() as c:
+        security.block_user(c, a.username, ACTOR)
+    print(f"blocked {a.username}")
     return 0
 
 
@@ -116,6 +132,15 @@ def reproduce(a: argparse.Namespace) -> int:
     return 0 if same else 1
 
 
+def audit_verify(a: argparse.Namespace) -> int:
+    found = trail.verify(db.engine(db.url_from_env()), a.seal)
+    if not found["ok"]:
+        print(f"ALTERED: {found['problem']}", file=sys.stderr)
+        return 1
+    print(f"{found['events']} events, nothing altered\nseal: {found['seal']}")
+    return 0
+
+
 def source_check(a: argparse.Namespace) -> int:
     from mizan import source
 
@@ -124,8 +149,14 @@ def source_check(a: argparse.Namespace) -> int:
     return 0
 
 
+def _check_key() -> None:
+    with db.engine(db.url_from_env()).connect() as c:
+        trail.check_key(c)
+
+
 def worker(a: argparse.Namespace) -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    logs.setup()
+    _check_key()
     jobs.work_forever(db.url_from_env())
 
 
@@ -134,5 +165,11 @@ def serve(a: argparse.Namespace) -> None:
 
     from mizan.api import create_app
 
+    logs.setup()
+    _check_key()  # stop now rather than at the first sign-in
+    cert, key = os.environ.get("MIZAN_TLS_CERT") or None, os.environ.get("MIZAN_TLS_KEY") or None
+    if bool(cert) != bool(key):
+        raise RuntimeError("set both MIZAN_TLS_CERT and MIZAN_TLS_KEY, or neither")
     # Request paths hold loan numbers, so there is no access log; views are in the audit log instead.
-    uvicorn.run(create_app(db.url_from_env()), host=a.host, port=a.port, access_log=False, server_header=False)
+    uvicorn.run(create_app(db.url_from_env()), host=a.host, port=a.port, access_log=False, server_header=False,
+                log_config=None, ssl_certfile=cert, ssl_keyfile=key)  # fmt: skip

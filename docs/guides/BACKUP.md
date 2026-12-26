@@ -17,7 +17,7 @@ docker compose exec -T db pg_dump -U mizan -Fc mizan \
 ```
 
 It counts only if it ends with *backup is readable*. Copy the file to another machine. Also keep `secrets/`, `.env`
-and `work/`.
+and `work/`, encrypted and apart from the dump. Without `secrets/audit_key` the audit log can no longer be checked.
 
 ## Restore
 
@@ -38,8 +38,12 @@ Continue only if it ends with *restore is complete*. If not, remove the attempt 
 docker compose stop web worker
 docker compose exec -T db psql -U mizan -d postgres \
   -c 'ALTER DATABASE mizan RENAME TO mizan_before' -c 'ALTER DATABASE mizan_restored RENAME TO mizan'
+docker compose run --rm tool db upgrade
 docker compose up -d
 ```
+
+Then check the audit log with the last seal noted **before** the backup: `docker compose run --rm tool audit verify --seal SEAL`.
+Later seals no longer fit, because later events are gone. Write down why, and note the new seal.
 
 Then check one past run: `docker compose run --rm tool reproduce --run 1` must say *identical*. When you are sure,
 delete the old copy: `docker compose exec -T db dropdb -U mizan mizan_before`.

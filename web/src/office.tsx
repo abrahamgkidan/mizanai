@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  ApiError, ROLES, date, moment, money, post, words,
-  type AuditItem, type Batch, type Model, type Report, type Role, type Side, type User,
+  ApiError, ROLES, date, get, moment, money, post, words,
+  type AuditCheck, type AuditItem, type Batch, type Model, type Report, type Role, type Side, type User,
 } from "./api";
 import { Page, Tag, Waiting, useLoad } from "./ui";
 
@@ -165,10 +165,33 @@ export function Audit() {
   const { data, error, reload } = useLoad<{ items: AuditItem[] }>("/audit?limit=500");
   return (
     <Page title="Audit log" aside={<p className="quiet">Latest 500 events</p>}>
+      <SealCheck />
       {!data ? <Waiting error={error} reload={reload} /> : (
         <div className="scroll"><table><thead><tr><th>Time</th><th>User</th><th>Event</th><th>Item</th><th>Detail</th></tr></thead>
           <tbody>{data.items.map((a) => <tr key={a.id}><td className="nowrap">{moment(a.at)}</td><td>{a.actor}</td><td>{words(a.action)}</td><td>{a.object}</td><td className="detail">{Object.entries(a.detail).filter(([, v]) => v !== null).map(([k, v]) => `${words(k)}: ${Array.isArray(v) ? v.join(", ") : v}`).join("; ")}</td></tr>)}</tbody></table></div>
       )}
     </Page>
+  );
+}
+
+function SealCheck() {
+  const [state, setState] = useState<{ busy?: boolean; bad?: string; good?: AuditCheck }>({});
+  const send = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const seal = String(new FormData(e.currentTarget).get("seal")).trim();
+    setState({ busy: true });
+    try {
+      const r = await get<AuditCheck>(`/audit/check${seal ? `?seal=${encodeURIComponent(seal)}` : ""}`);
+      setState(r.ok ? { good: r } : { bad: `The check failed: ${r.problem}. Tell the bank's security team.` });
+    } catch (x) { setState({ bad: (x as Error).message }); }
+  };
+  return (
+    <form onSubmit={send} className="panel">
+      <h2>Check that nobody altered the log</h2>
+      <div className="grid"><label>Seal you noted last time, if you have one<input name="seal" autoComplete="off" spellCheck={false} maxLength={100} pattern="\s*[0-9]+-[0-9a-f]{16}\s*" title="A seal looks like 1204-9f3a5c0e77b1d2aa" /></label></div>
+      <button className="main" disabled={state.busy}>{state.busy ? "Checking" : "Check the log"}</button>
+      {state.bad && <p className="bad" role="alert">{state.bad}</p>}
+      {state.good && <div role="status"><p className="good">All {money(state.good.events)} events are as they were written.</p><p>Seal: <code>{state.good.seal}</code>. Write it down somewhere outside this server and enter it at the next check. It protects the events up to now, not later ones.</p></div>}
+    </form>
   );
 }

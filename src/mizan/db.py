@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import ssl
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from alembic.config import Config
 from mizan.asof import Portfolio
 from mizan.dates import EPOCH
 from mizan.ingest import CONTRACT, DATES, Batch
+from mizan.trail import record as audit
 
 TABLE_OF = {"loans": "loan", "schedule": "instalment", "payments": "payment", "events": "loan_event",
             "watchlist": "watchlist_entry"}  # fmt: skip
@@ -38,7 +40,12 @@ def engine(url: str) -> sa.Engine:
     u = sa.make_url(url)
     if u.drivername in ("postgres", "postgresql"):
         u = u.set(drivername="postgresql+pg8000")
-    return sa.create_engine(u, pool_pre_ping=True, pool_size=10, max_overflow=10)
+    ca = os.environ.get("MIZAN_DATABASE_CA")
+    args = {"ssl_context": ssl.create_default_context(cafile=ca)} if ca else {}  # checks certificate and name
+    # hide_parameters: an error must not carry the values it was given into a log (SEC-06)
+    return sa.create_engine(
+        u, pool_pre_ping=True, pool_size=10, max_overflow=10, connect_args=args, hide_parameters=True
+    )
 
 
 def upgrade(url: str) -> None:
@@ -49,13 +56,6 @@ def upgrade(url: str) -> None:
         c.execute(sa.text("SELECT pg_advisory_xact_lock(7300)"))
         cfg.attributes["connection"] = c
         command.upgrade(cfg, "head")
-
-
-def audit(c: sa.Connection, actor: str, action: str, obj: str = "", **detail: Any) -> None:
-    c.execute(
-        sa.text("INSERT INTO audit_event (actor, action, object, detail) VALUES (:a, :b, :o, CAST(:d AS jsonb))"),
-        {"a": actor, "b": action, "o": obj, "d": json.dumps(detail)},
-    )
 
 
 def copy_in(c: sa.Connection, table: str, frame: pd.DataFrame) -> None:

@@ -7,6 +7,7 @@ import sys
 
 from mizan.commands import offline, server
 from mizan.ingest import BadInput
+from mizan.logs import describe
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -26,4 +27,7 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(2)
     except (ValueError, PermissionError, RuntimeError) as e:
         print(f"mizan: {e}", file=sys.stderr)
+        sys.exit(1)
+    except Exception as e:  # noqa: BLE001 - its message may hold loan data
+        print(f"mizan: unexpected error: {describe(e)}", file=sys.stderr)
         sys.exit(1)

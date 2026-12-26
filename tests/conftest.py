@@ -12,6 +12,7 @@ import pytest
 import sqlalchemy as sa
 
 ROOT = Path(__file__).resolve().parents[1]
+os.environ.setdefault("MIZAN_AUDIT_KEY", "0f" * 32)  # for this process and the commands it starts
 
 
 def _run_cli(*args, env=None, input=None):  # noqa: A002

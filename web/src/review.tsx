@@ -13,7 +13,8 @@ export function List({ user }: { user: User }) {
   const [f, setF] = useState(remembered);
   const q = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
   const everything = useLoad<Worklist>("/worklist");
-  const { data, error, reload } = useLoad<Worklist>(q ? `/worklist?${q}` : "/worklist");
+  const some = useLoad<Worklist>(q ? `/worklist?${q}` : null);
+  const { data, error, reload } = q ? some : everything;
   const change = (k: string, v: string) => { remembered = { ...f, [k]: v }; setF(remembered); };
   const source = [...(everything.data?.items ?? []), ...(everything.data?.hidden.items ?? []), ...(everything.data?.insufficient_history.items ?? [])];
   const pick = (k: "district" | "sector" | "product", label: string) => (
@@ -45,7 +46,7 @@ export function List({ user }: { user: User }) {
         {filtered && <button className="plain" onClick={() => { remembered = {}; setF({}); }}>Clear filters</button>}
         <p className="count">{filtered ? `${w.items.length}${listed === undefined ? "" : ` of ${listed}`} loans on the list` : `${listed} loans on the list`}</p>
       </div>
-      <Capacity w={w} user={user} saved={() => { everything.reload(); reload(); }} />
+      <Capacity w={w} user={user} saved={() => { everything.reload(); if (q) reload(); }} />
       {error && <Waiting error={error} reload={reload} />}
       {w.items.length ? (
         <div className="scroll"><table className="list">

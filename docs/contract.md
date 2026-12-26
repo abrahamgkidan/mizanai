@@ -166,7 +166,9 @@ Each scoring run is checked when it is made. The model carries what it saw in it
 
 Before the first run `as_of` and the four checks are null, `alerts` and `history` are empty. `status` is `ok`, `alert` or
 `not_measured`; `note` then says why. `alerts` has at least one entry for each check whose status is `alert`, and none
-for the others. `history` has the shown run of each date, newest first, up to 52. No loan or borrower ID appears.
+for the others. `history` has the shown run of each date, newest first,
+up to 52, with the alerts found when it was made; the age of a list is added only to the newest. A run that was not checked
+has null there, and scoring it again checks it. No loan or borrower ID appears.
 
 - **Inputs.** For each input the population stability index against the reference, over the scored loans. Alert at 0.25 or
   more. Not measured below 100 scored loans, or for a model without a reference. Inputs that grow only because loans get
@@ -177,8 +179,9 @@ for the others. `history` has the shown run of each date, newest first, up to 52
   instalments fell due since; or when `as_of` is over 10 days ago by today's date.
 - **Accuracy.** Flags this model made in the list of each date, judged by the SPEC section 5 definitions once 270 days have
   passed (180 to miss, 90 to become a problem), over the latest 365 days of such lists after the model's training cut-off.
+  `from` and `to` are the first and last list judged. Lists shown from another model do not count.
   Alert when precision, or the share of problem loans flagged before the miss, is below the approved report's figure by
-  more than chance explains (99% interval). Each needs 20 cases; not measured if there are fewer flags.
+  more than chance explains (99% interval). Each needs 20 cases; not measured if neither has them.
 
 ## Audit log (SEC-05)
 

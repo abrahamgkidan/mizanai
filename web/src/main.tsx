@@ -2,7 +2,8 @@ import { StrictMode, useEffect, useState, type FormEvent, type ReactNode } from 
 import { createRoot } from "react-dom/client";
 import { ROLES, get, post, whenSignedOut, type Role, type User } from "./api";
 import icon from "./icon.svg";
-import { Audit, Imports, Models, Results, Users } from "./office";
+import { ModelReport, Models, Monitor } from "./models";
+import { Audit, Imports, Results, Users } from "./office";
 import { List, Loan } from "./review";
 import { Link, Page, Waiting, usePath } from "./ui";
 import "./style.css";
@@ -12,6 +13,7 @@ const MENU: { path: string; label: string; roles: Role[]; view: (u: User) => Rea
   { path: "/", label: "Weekly list", roles: ["officer", "risk_lead", "auditor"], view: (u) => <List user={u} /> },
   { path: "/results", label: "Results", roles: ["risk_lead", "auditor"], view: () => <Results /> },
   { path: "/models", label: "Models", roles: ["risk_lead", "auditor"], view: (u) => <Models user={u} /> },
+  { path: "/monitoring", label: "Monitoring", roles: ["risk_lead", "auditor"], view: () => <Monitor /> },
   { path: "/imports", label: "Imports", roles: ["admin", "risk_lead", "auditor"], view: (u) => <Imports user={u} /> },
   { path: "/users", label: "Users", roles: ["admin", "auditor"], view: (u) => <Users user={u} /> },
   { path: "/audit", label: "Audit log", roles: ["auditor"], view: () => <Audit /> },
@@ -28,15 +30,17 @@ function App() {
   if (user === null) return <SignIn done={setUser} />;
   const menu = MENU.filter((m) => m.roles.includes(user.role));
   const loan = path.match(/^\/loans\/([^/]+)$/);
+  const model = path.match(/^\/models\/(\d+)$/);
   const here = path === "/" && user.role === "admin" ? menu[0] : menu.find((m) => m.path === path);
   return (
     <>
       <nav aria-label="Main">
         <span className="brand"><img src={icon} alt="" width={26} height={26} />MizanAI</span>
-        <div className="links">{menu.map((m) => <Link key={m.path} to={m.path} current={m === here || (!!loan && m.path === "/")}>{m.label}</Link>)}</div>
+        <div className="links">{menu.map((m) => <Link key={m.path} to={m.path} current={m === here || (!!loan && m.path === "/") || (!!model && m.path === "/models")}>{m.label}</Link>)}</div>
         <Link to="/account" className="who" current={path === "/account"}>{user.username}<small>{ROLES[user.role]}</small></Link>
       </nav>
       {loan && user.role !== "admin" ? <Loan key={loan[1]} id={decodeURIComponent(loan[1])} user={user} />
+        : model && menu.some((m) => m.path === "/models") ? <ModelReport key={model[1]} id={Number(model[1])} user={user} />
         : path === "/account" ? <Account out={() => setUser(null)} />
         : here ? here.view(user) : <Page title="Page not found"><Link to="/">Go to the start page</Link></Page>}
     </>

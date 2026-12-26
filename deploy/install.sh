@@ -18,6 +18,16 @@ if [ ! -s secrets/audit_key ]; then
   key=$(openssl rand -hex 32) # first into a variable, so a failure leaves no empty file
   printf '%s\n' "$key" > secrets/audit_key
 fi
+backups=${MIZAN_BACKUPS:-$(sed -n 's/^MIZAN_BACKUPS=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"'")}
+backups=${backups:-./backups}
+if [ ! -s secrets/backup_key ]; then
+  if ls "$backups"/*.dump.enc >/dev/null 2>&1; then
+    echo "secrets/backup_key is missing. Put it back from your copy: the files in $backups cannot be read without it." >&2
+    exit 1
+  fi
+  key=$(openssl rand -hex 32)
+  printf '%s\n' "$key" > secrets/backup_key
+fi
 if [ ! -f secrets/database_password ]; then
   password=$(openssl rand -hex 24)
   printf '%s' "$password" > secrets/database_password
@@ -36,7 +46,7 @@ umask 022
 # The folder stays closed to other accounts on this server; inside the containers the app user can read its secret.
 chmod 700 secrets
 chmod 444 secrets/*
-mkdir -p exports work
+mkdir -p exports work "$backups"
 chown 10001 work 2>/dev/null || chmod 777 work
 
 encrypted() { # is this folder on a dm-crypt (LUKS) disk?
@@ -49,5 +59,9 @@ done
 # Recreated, so that they read the files now in secrets/.
 docker compose up -d --force-recreate db --wait
 docker compose run --rm tool db upgrade
-docker compose up -d --force-recreate --wait web worker
+# The backup service must be able to write there, and to read files that somebody copied in.
+docker compose run --rm -T --no-deps --user 0 --cap-add CHOWN --cap-add DAC_OVERRIDE --entrypoint chown backup -R 70 /backups ||
+  echo "WARNING: the backup service may not own $backups. Look at 'tool status' in an hour." >&2
+docker compose up -d --force-recreate --wait web worker backup
+echo "Keep a copy of secrets/ away from this server. Without it a backup cannot be restored."
 echo "MizanAI is running at https://${MIZAN_LISTEN:-127.0.0.1:8000}"

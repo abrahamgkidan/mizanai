@@ -7,6 +7,9 @@ Write down the time, what you saw and what you did. Never send loan data, logs o
 | The page does not open | `docker compose ps`. If a service is not *healthy*, read `docker compose logs --tail 100`. Then `docker compose up -d`. |
 | *The last good batch stays in use* | Nothing is broken. Correct the export and import it again. |
 | Scoring failed: *no approved model* | The credit-risk lead approves one under **Models**; then run `weekly`. |
+| A red notice about a job or a backup | See OPERATE.md, "When a job fails", or BACKUP.md. |
+| The server or its database is lost | Restore the newest backup (BACKUP.md). |
+| *secrets/backup_key is missing* | Copy it from your safe place. Do not make a new one: the existing backups cannot be read without it. |
 | The list looks wrong | Tell the credit-risk lead. Run `reproduce` for that run. If it says *DIFFERENT*, stop using the list and call EssetFirst. If it is identical, look at **Monitoring** and consider *Roll back* under **Models**. The list changes about a minute later. |
 | A reason is factually wrong | Treat it as serious. Note the loan and date, stop using the list, and call EssetFirst. |
 | An account is locked | It opens again after 15 minutes. If the person did not cause it, treat it as a possible attack. |

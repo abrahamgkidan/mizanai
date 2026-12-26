@@ -25,7 +25,8 @@ DECISIONS = {"none": "Not reviewed", "keep_watching": "Keep watching", "contact_
 STATUS = {"met": "Met", "below": "Below", "not_known": "Not known yet"}
 FILTERS = {"district": "District", "sector": "Sector", "product": "Product", "decision_status": "Decision"}
 
-Kind = Literal["text", "whole", "money", "share", "date", "time"]
+PDF_ROWS = 2000  # laying out many more takes gigabytes of memory
+Kind = Literal["text", "whole", "money", "share", "date", "time", "code"]
 
 
 @dataclass
@@ -72,9 +73,9 @@ def weekly_list(w: dict[str, Any], filters: dict[str, str], user: User) -> Docum
         f"{FILTERS[k]}: {DECISIONS[v] if k == 'decision_status' else v if k == 'district' else words(v)}"
         for k, v in filters.items()
     )
-    place: list[tuple[str, Kind, float]] = [("Sector", "text", 3), ("District", "text", 2), ("Outstanding", "money", 3),
+    place: list[tuple[str, Kind, float]] = [("Sector", "code", 3), ("District", "text", 2), ("Outstanding", "money", 3),
                                             ("Currency", "text", 1.5)]  # fmt: skip
-    where = lambda x: [words(x["sector"]), x["district"], x["outstanding"], x["currency"]]  # noqa: E731
+    where = lambda x: [x["sector"], x["district"], x["outstanding"], x["currency"]]  # noqa: E731
     whose = "in your districts" if user.role == "officer" else "in the whole bank"
     return Document(
         title="Weekly list",
@@ -82,11 +83,11 @@ def weekly_list(w: dict[str, Any], filters: dict[str, str], user: User) -> Docum
         tables=[
             Table(
                 "List",
-                [("Rank", "whole", 1.1), ("Loan", "text", 1.8), ("Product", "text", 1.8), ("Main reason", "text", 8),
-                 ("Records left out", "whole", 1.5), ("Sector", "text", 2.5), ("District", "text", 1.6),
+                [("Rank", "whole", 1.1), ("Loan", "text", 2.3), ("Product", "code", 1.8), ("Main reason", "text", 7.5),
+                 ("Records left out", "whole", 1.5), ("Sector", "code", 2.5), ("District", "text", 1.6),
                  ("Outstanding", "money", 2.4), ("Currency", "text", 1.6), ("Weeks flagged", "whole", 1.5),
                  ("Decision", "text", 2.4)],
-                [[x["rank"], x["loan_id"], words(x["product"]), x["main_reason"] or "", x["records_set_aside"],
+                [[x["rank"], x["loan_id"], x["product"], x["main_reason"] or "", x["records_set_aside"],
                   *where(x), x["weeks_flagged"], DECISIONS[x["decision_status"]]] for x in w["items"]],
                 "No loans match these filters." if used else "No loans to review.",
             ),
@@ -174,6 +175,8 @@ def _text(v: Any, kind: Kind) -> str:
         return f"{Decimal(str(v)).quantize(Decimal(1), ROUND_HALF_UP):,}"
     if kind == "time":
         return f"{_date(v)}, {v:%H:%M}"
+    if kind == "code":
+        return words(v)
     return _date(v) if kind == "date" else str(v)
 
 
@@ -199,7 +202,7 @@ def _xlsx(d: Document) -> bytes:
     book = xlsxwriter.Workbook(out, {"in_memory": True})
     book.set_properties({"title": f"MizanAI {d.title.lower()}"})
     looks: dict[str, dict[str, Any]] = {
-        "text": {"text_wrap": True}, "whole": {"num_format": "#,##0"}, "money": {"num_format": "#,##0"},
+        "text": {"text_wrap": True}, "code": {}, "whole": {"num_format": "#,##0"}, "money": {"num_format": "#,##0"},
         "share": {"num_format": "0%"}, "date": {"num_format": "d mmm yyyy", "align": "left"},
         "time": {"num_format": "d mmm yyyy, hh:mm", "align": "left"},
     }  # fmt: skip
@@ -209,7 +212,7 @@ def _xlsx(d: Document) -> bytes:
     def put(sheet: Any, row: int, col: int, v: Any, kind: Kind) -> None:
         if v is None:
             sheet.write_blank(row, col, None, style[kind])
-        elif kind == "text":
+        elif kind in ("text", "code"):
             sheet.write_string(row, col, str(v), style[kind])  # never a formula or a link, whatever it begins with
         elif kind in ("date", "time"):
             sheet.write_datetime(row, col, v, style[kind])

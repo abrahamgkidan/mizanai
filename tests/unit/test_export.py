@@ -43,3 +43,13 @@ def test_a_long_list_keeps_every_row():
     )
     text = "\n".join(p.extract_text() for p in reader.pages)
     assert text.count("L1") == 501
+
+
+def test_long_words_break_inside_their_column():
+    w = page(1)
+    w["items"][0] |= {"loan_id": "DBE-HAWASSA-2021-000123456", "district": "SouthNationsNationalitiesAndPeoples"}
+    first = pypdf.PdfReader(io.BytesIO(export.make("pdf", export.weekly_list(w, {}, User("a", "auditor", ())))))
+    parts = [s.replace("\u200b", "").strip() for s in first.pages[0].extract_text().splitlines()]
+    whole = "".join(parts)
+    for word in ("DBE-HAWASSA-2021-000123456", "SouthNationsNationalitiesAndPeoples"):
+        assert word[:4] in whole and not any(word[-20:] in s for s in parts), parts

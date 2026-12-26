@@ -208,6 +208,8 @@ def export_worklist(
     found = review.worklist(c, user, district, sector, product, decision_status)
     if found["as_of"] is None:
         raise HTTPException(404, "there is no list yet")
+    if format == "pdf" and len(found["items"]) > export.PDF_ROWS:
+        raise HTTPException(422, f"a PDF holds at most {export.PDF_ROWS:,} loans; choose Excel")
     filters = {"district": district, "sector": sector, "product": product, "decision_status": decision_status}
     used = {k: v for k, v in filters.items() if v is not None}
     body = export.make(format, export.weekly_list(found, used, user))

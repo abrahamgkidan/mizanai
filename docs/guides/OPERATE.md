@@ -90,7 +90,7 @@ says how many flagged loans were left off. Officers see the listed loans in thei
 ## Export the list or the monthly report
 
 *PDF* and *Excel* at the top right of **Weekly list** and **Monthly report** save what the page shows, with the filters chosen.
-Officers get only their own districts. Each export is in the audit log.
+Officers get only their own districts. Each export is in the audit log. Above 2,000 loans only Excel works.
 
 An exported file is loan data outside MizanAI: nobody can see who opens it. Keep it on the bank's own machines, do not mail it outside,
 and delete it when it is no longer needed.

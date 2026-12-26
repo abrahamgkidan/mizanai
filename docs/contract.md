@@ -183,13 +183,14 @@ No person is named or ranked in the report.
 
 A file holds the same figures as the page, made by the same code from one reading of the database. The response is an attachment named
 `mizan-weekly-list-2025-03-31.xlsx` or `mizan-monthly-report-2025-03.pdf`. An export writes `export` to the audit log, with
-the object `weekly list` or `monthly report`, and in the detail the format and the date or month, for the list also the filters used and the number of loans. No
-borrower ID is in a file. Before the first list, an export is refused with 404.
+the object `weekly list` or `monthly report`, and in the detail the format and the date or month, for the list also the
+filters used and the number of loans. No borrower ID is in a file. Before the first list, an export is refused with 404.
 
 - **Weekly list, XLSX.** Sheet `List` with the columns `Rank`, `Loan`, `Product`, `Main reason`, `Records left out`, `Sector`, `District`,
   `Outstanding`, `Currency`, `Weeks flagged`, `Decision`; `Hidden` with `Loan`, `Sector`, `District`, `Outstanding`, `Currency`, `Hidden until`;
-  `Too little history` with `Loan`, `Sector`, `District`, `Outstanding`, `Currency`; and `About`, which has the date of the records, the number of flagged loans, the review limit and how many were left off, the
-  filters, who exported it and when. The first row of each table holds the column names.
+  `Too little history` with `Loan`, `Sector`, `District`, `Outstanding`, `Currency`; and `About`, which
+  has the date of the records, the number of flagged loans, the review limit and how many were left off, the filters, who
+  exported it and when. The first row of each table holds the column names.
 - **Monthly report, XLSX.** Sheets `Report` (`Measure`, `Done`, `Of`, `Share`, `Waiting`, `Target`, `Status`), `Districts` (`District`, `Flags`,
   `Reviewed`, `Reviewed of`, `Reviewed share`, `Acted on`, `Acted on of`, `Acted on share`), `Lists` (`Records as of`, `Made at`, `Loans`) and `About`.
 - **PDF.** The same tables on A4 pages, with the same words as the page, a page number, and who exported it and when on every page.

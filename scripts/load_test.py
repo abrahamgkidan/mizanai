@@ -21,6 +21,7 @@ import urllib.parse
 
 DISTRICTS = [f"D{i:02d}" for i in range(1, 25)]
 LIMIT_MS = 500
+IDLE_SECONDS = 4  # the server closes an unused connection after 5
 
 
 class Person:
@@ -35,14 +36,18 @@ class Person:
             else http.client.HTTPConnection(u.hostname, u.port, timeout=30)
         )
         self.cookie = ""
+        self.used = 0.0
         self.calls: list[tuple[str, float, int]] = []
 
     def call(self, name: str, method: str, path: str, body: dict | None = None) -> tuple[int, dict | list | None]:
         head = {"X-Mizan-Request": "1", "Content-Type": "application/json", "Cookie": self.cookie}
         start = time.perf_counter()
+        if start - self.used > IDLE_SECONDS:
+            self.c.close()  # closed by the server, or about to be; a browser opens a new one too
         self.c.request(method, f"/api{path}", json.dumps(body) if body else None, head)
         r = self.c.getresponse()
         data = r.read()
+        self.used = time.perf_counter()
         self.calls.append((name, (time.perf_counter() - start) * 1000, r.status))
         if "mizan_session=" in (r.getheader("Set-Cookie") or ""):
             self.cookie = r.getheader("Set-Cookie", "").split(";")[0]

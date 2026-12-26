@@ -28,6 +28,7 @@ TABLE = {
     ("POST", "/imports"): {"admin"},
     ("GET", "/imports/{id}/defects.csv"): {"admin"},
     ("GET", "/audit"): {"auditor"},
+    ("GET", "/audit/check"): {"auditor"},
     ("GET", "/users"): {"auditor", "admin"},
     ("POST", "/users"): {"admin"},
 }

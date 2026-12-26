@@ -32,14 +32,16 @@ because a payment that was left out can look like a missed one.
 
 ## Check the audit log
 
-Every month, and after any incident, an auditor opens **Audit log**, enters the seal noted last time and presses *Check the
+Every week, and after any incident, an auditor opens **Audit log**, enters the seal noted last time and presses *Check the
 log*. The check finds events that were changed, added or removed in the database. Write the new seal down **outside this
 server**, with the date. Without an earlier seal, a log put back to an older state cannot be told from a whole one.
 
 The same on the server: `docker compose run --rm tool audit verify --seal 1204-9f3a5c0e77b1d2aa`.
 
-Someone with full control of the server holds the key in `secrets/audit_key` and could rebuild the log. The noted seal
-shows that too, for events up to the seal.
+A seal protects the events **up to that seal**. Someone who controls the database and kept an older copy can put newer events
+back to that copy unseen, so check often. Someone with full control of the server also holds the key in `secrets/audit_key`
+and could rebuild the newer part of the log. An *Audit sealed* event should appear only once, at the first install or the
+upgrade to this version; a second one means the log was signed again, which is right only after restoring an older backup.
 
 ## Useful commands
 

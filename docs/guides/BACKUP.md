@@ -38,6 +38,7 @@ Continue only if it ends with *restore is complete*. If not, remove the attempt 
 docker compose stop web worker
 docker compose exec -T db psql -U mizan -d postgres \
   -c 'ALTER DATABASE mizan RENAME TO mizan_before' -c 'ALTER DATABASE mizan_restored RENAME TO mizan'
+docker compose run --rm tool db upgrade
 docker compose up -d
 ```
 

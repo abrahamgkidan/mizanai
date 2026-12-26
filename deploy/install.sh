@@ -10,19 +10,26 @@ docker load -q -i images.tar
 # Each secret is made once. An upgrade adds only those that are missing.
 umask 077
 mkdir -p secrets
+if [ ! -f secrets/audit_key ]; then
+  if [ -f secrets/database_cert ]; then
+    echo "secrets/audit_key is missing. Put it back from your copy: the audit log cannot be checked with a new one." >&2
+    exit 1
+  fi
+  openssl rand -hex 32 > secrets/audit_key
+fi
 if [ ! -f secrets/database_password ]; then
   password=$(openssl rand -hex 24)
   printf '%s' "$password" > secrets/database_password
   printf 'postgresql://mizan:%s@db:5432/mizan' "$password" > secrets/database_url
 fi
 certificate() { # NAME DAYS HOSTS: a self-signed certificate
-  [ -f "secrets/$1_cert" ] || openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days "$2" \
+  [ -f "secrets/$1_cert" ] || openssl req -batch -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days "$2" \
     -subj "/CN=MizanAI $1" -addext "subjectAltName=$3" -addext "keyUsage=critical,digitalSignature,keyCertSign" \
-    -keyout "secrets/$1_key" -out "secrets/$1_cert" 2>/dev/null
+    -keyout "secrets/$1_key" -out "secrets/$1_cert"
 }
 certificate database 3650 DNS:db
-certificate web 825 "DNS:localhost,DNS:$(hostname),IP:127.0.0.1"
-[ -f secrets/audit_key ] || openssl rand -hex 32 > secrets/audit_key
+host=$(hostname 2>/dev/null || true)
+certificate web 825 "DNS:localhost,IP:127.0.0.1${host:+,DNS:$host}"
 umask 022
 # The folder stays closed to other accounts on this server; inside the containers the app user can read its secret.
 chmod 700 secrets

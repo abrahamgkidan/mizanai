@@ -18,9 +18,10 @@ twice a day with the bank's own tools, or let MizanAI write to a disk that is on
 ```
 echo 'MIZAN_BACKUPS=/mnt/bank-backups/mizan' >> .env
 ./install.sh
+docker compose run --rm backup once
 ```
 
-That disk must be connected before Docker starts, or the files end up on this server. After every restart of the server, check
+Use a folder that holds nothing else. That disk must be connected before Docker starts, or the files end up on this server. After every restart of the server, check
 that new files arrive on the other machine. From now on, "the backups folder" below means this folder.
 
 MizanAI cannot see whether a copy reached the other machine. Check that yourself. Copy `work/` (models and reports) too,
@@ -55,7 +56,9 @@ Afterwards:
 2. Everyone signs in again.
 3. Check the audit log with the last seal noted **before** the backup:
    `docker compose run --rm tool audit verify --seal SEAL`. Later seals no longer fit. Write down why, and note the new seal.
-4. The replaced database is kept as `mizan_before_` and the time. When you are sure, delete it:
+4. Delete by hand, after 14 days, the backup files that are newer than the one you restored and older than the restore.
+   The restored database does not know them.
+5. The replaced database is kept as `mizan_before_` and the time. When you are sure, delete it:
    `docker compose exec -T db dropdb -U mizan NAME`.
 
 ## Restore on a new server

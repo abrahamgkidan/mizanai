@@ -1,4 +1,5 @@
 // E-REV-01 (REV-01 to REV-04): an officer signs in, opens the list, opens a loan, records a decision and sees it.
+// E-REV-02 (REV-06): then dismisses the loan, which hides it, and brings it back with another decision.
 // Also fails if a page asks any other host for anything (SEC-04).
 //   BASE_URL=http://127.0.0.1:8000 OFFICER=name PASSWORD=... node tests/browser/review.mjs
 import assert from "node:assert/strict";
@@ -30,10 +31,10 @@ try {
 
   const sector = await page.getByLabel("Sector").locator("option").nth(1).getAttribute("value");
   await page.getByLabel("Sector").selectOption(sector);
-  await page.getByText(new RegExp(`of ${total} flagged loans`)).waitFor();
+  await page.getByText(new RegExp(`of ${total} loans on the list`)).waitFor();
   assert.ok((await rows.count()) <= total);
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await page.getByText(new RegExp(`^${total} flagged loans`)).waitFor();
+  await page.getByText(new RegExp(`^${total} loans on the list`)).waitFor();
 
   const loan = await rows.first().getByRole("link").innerText();
   const main = await rows.first().locator(".why").innerText();
@@ -43,7 +44,7 @@ try {
   await page.getByText("Days late, by instalment").waitFor();
 
   const note = `Checked ${Date.now()}`;
-  await page.getByLabel("Contact borrower").check();
+  await page.getByRole("radio", { name: "Contact borrower" }).check();
   await page.getByLabel("Note").fill(note);
   await page.getByRole("button", { name: "Save decision" }).click();
   await page.locator(".history li", { hasText: note }).filter({ hasText: OFFICER }).filter({ hasText: "Contact borrower" }).waitFor();
@@ -51,9 +52,26 @@ try {
 
   await page.getByRole("link", { name: "Weekly list" }).first().click();
   await rows.first().getByText("Contact borrower").waitFor();
+
+  const open = page.locator("table.list").getByRole("link", { name: loan, exact: true });
+  await open.click();
+  await page.getByRole("radio", { name: "Not a concern" }).check();
+  await page.getByRole("button", { name: "Save decision" }).click();
+  await page.getByText("Hidden from the weekly list").waitFor();
+  await page.getByRole("link", { name: "Weekly list" }).first().click();
+  await page.getByText(/hidden as not a concern/).click();
+  assert.equal(await open.count(), 0, "a dismissed loan leaves the list");
+  await shot("hidden");
+  await page.getByRole("link", { name: loan, exact: true }).click();
+  await page.getByRole("radio", { name: "Keep watching" }).check();
+  await page.getByRole("button", { name: "Save decision" }).click();
+  await page.getByText("Hidden from the weekly list").waitFor({ state: "detached" });
+  await page.getByRole("link", { name: "Weekly list" }).first().click();
+  await open.waitFor();
+
   assert.deepEqual(outside, [], "no request leaves the server");
   assert.deepEqual(problems, [], "no browser errors");
-  console.log(`PASS E-REV-01: ${total} loans listed, decision recorded on ${loan}`);
+  console.log(`PASS E-REV-01, E-REV-02: ${total} loans listed; ${loan} was decided, hidden and brought back`);
 } catch (e) {
   await shot("failure");
   throw e;

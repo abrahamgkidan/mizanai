@@ -1,4 +1,4 @@
-# Interface contract, release R1
+# Interface contract
 
 This page fixes the interfaces that `SPEC.md` leaves open. `SPEC.md` wins if they differ.
 The five commands in SPEC section 7 are unchanged; everything here is in addition.
@@ -66,7 +66,8 @@ Roles: `officer`, `risk_lead`, `auditor`, `admin`.
 | `POST /auth/password` | `{current, new}` | 204, and every other session of that user ends; 403 if `current` is wrong; 422 if `new` is under 12 characters. Any signed-in role |
 | `GET /worklist` | `district`, `sector`, `product`, `decision_status` (a decision value or `none`) | see below |
 | `GET /loans/{loan_id}` | | see below |
-| `POST /loans/{loan_id}/decisions` | `{decision, note, corrects_id?}` | 201 with the decision entry |
+| `POST /loans/{loan_id}/decisions` | `{decision, note, corrects_id?, run_id?}` | 201 with the decision entry. `run_id` is the one the loan page gave; 409 if the loan has been scored again since |
+| `POST /capacity` | `{capacity}`, a whole number from 1 to 10,000 | `{capacity}`; risk lead only; written to the audit log as `set_capacity` |
 | `GET /reports/performance` | | `report.json` of the active model; 404 if there is none |
 | `GET /models` | | list of `{id, kind, status, created_at, approved_by, metrics}`; risk lead and auditor |
 | `POST /models/{id}/approve`, `POST /models/{id}/rollback` | | `{id, status}`. Rollback on the active model makes the previously active one active again; 409 if there is none |
@@ -83,9 +84,11 @@ Decisions: `keep_watching`, `contact_borrower`, `prepare_restructuring`, `not_a_
 `GET /worklist`:
 
 ```json
-{"as_of": "2025-03-31", "total_flagged": 2, "items": [
+{"as_of": "2025-03-31", "total_flagged": 2, "capacity": 50, "left_off": 0, "items": [
   {"rank": 1, "loan_id": "L00001", "sector": "sme", "district": "D01", "product": "term", "outstanding": 120000.0,
    "currency": "ETB", "score": 0.81, "main_reason": "...", "records_set_aside": 0, "weeks_flagged": 3, "decision_status": "none"}],
+ "hidden": {"count": 1, "items": [{"loan_id": "L00003", "sector": "sme", "district": "D01", "product": "term",
+   "outstanding": 70000.0, "currency": "ETB", "score": 0.55, "hidden_until": "2025-04-30T08:15:00+00:00"}]},
  "insufficient_history": {"count": 1, "items": [{"loan_id": "L00002", "sector": "sme", "district": "D01",
    "product": "term", "outstanding": 90000.0, "currency": "ETB"}]}}
 ```
@@ -93,23 +96,41 @@ Decisions: `keep_watching`, `contact_borrower`, `prepare_restructuring`, `not_a_
 `records_set_aside` counts defective rows of that loan that were left out, so its figures may be wrong.
 For each date the list shows the run that was asked for last.
 
-`rank` is the rank within everything the user may see, before filters. Before the first run `as_of` is null.
+`rank` is the rank within the listed loans the user may see, before filters. Before the first run `as_of` is null.
+
+**Hiding (REV-06).** A flagged loan is hidden while all of these hold:
+
+- its newest decision is `not_a_concern`;
+- that decision is under 30 days old, by the clock; `hidden_until` is the moment it ends;
+- its score has not reached 0.15 above its score in the run the decision was made on, in any later list.
+
+So a loan that came back for its score stays back if the score then slips. A newer decision of another kind, a
+correction included, brings the loan back at once. Another `not_a_concern`, a correction included, starts the 30 days
+and the score comparison again. Hiding applies to everyone.
+
+**Capacity (REV-05).** One number for the whole bank, 50 until a risk lead changes it. A change applies at once and
+earlier values are kept. After hidden loans are taken out, the `capacity` highest flagged loans in the bank form the
+list. An officer sees those in their own districts, so all officers' lists together never exceed the capacity.
+
+`left_off` counts flagged loans that are neither hidden nor within the capacity. `total_flagged` counts all flagged
+loans: listed, hidden and left off. Both count only what the user may see, before filters. `hidden.items` follows the
+district, sector and product filters, like `insufficient_history`, and `count` is their number.
 
 `GET /loans/{loan_id}`:
 
 ```json
 {"loan": {"loan_id", "borrower_id", "sector", "district", "product", "disbursed_at", "principal", "currency",
           "frequency_months", "instalment_count", "outstanding"},
- "as_of": "...", "status": "scored", "score": 0.81, "flagged": true,
+ "as_of": "...", "run_id": 12, "status": "scored", "score": 0.81, "flagged": true,
  "reasons": [{"code", "sentence", "period", "evidence": [{"metric", "value"}]}],
- "records_set_aside": 0,
+ "records_set_aside": 0, "hidden_until": null,
  "timeline": [{"instalment_no", "due_date", "amount_due", "paid_in_full_at", "amount_paid", "days_late", "state"}],
  "score_history": [{"as_of", "score", "status", "flagged"}],
  "decisions": [{"id", "decision", "note", "user", "created_at", "corrects_id"}]}
 ```
 
 `state` is `paid`, `part_paid`, `unpaid` or `upcoming`. The timeline shows only what was recorded by `as_of`.
-Decisions are listed newest first. `score` is null when history is insufficient.
+`hidden_until` is set only while the loan is hidden. Decisions are listed newest first. `score` is null when history is insufficient.
 
 ## Python interfaces used by tests
 

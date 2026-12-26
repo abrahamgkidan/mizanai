@@ -48,6 +48,23 @@ Run these in the installation folder.
 - *Too little history* means fewer than three instalments were due. The risk is unknown, not low.
 - A decision cannot be edited. To correct one, record a new decision and choose the entry it corrects.
 
+## The review limit
+
+The list holds the highest-ranked flagged loans across the bank, up to a limit. It starts at 50. The credit-risk lead
+changes it with *Change limit* on **Weekly list**. The change applies at once and is in the audit log. The page always
+says how many flagged loans were left off. Officers see the listed loans in their own districts.
+
+## Loans marked not a concern
+
+*Not a concern* hides a flagged loan from everyone's list for 30 days, and the next loan takes its place. It comes back
+sooner if its score rises by 0.15 or more, or if someone records a different decision. Hidden loans are listed at the
+foot of **Weekly list** with their return dates. Recording *Not a concern* again, even to correct a note, starts the 30
+days again.
+
+- Scores stop at 1, so a loan dismissed with a score above 0.85 stays hidden for the full 30 days.
+- After a new model goes live or a roll back, scores may not be comparable with earlier ones. Look through the hidden
+  loans that week.
+
 ## Models
 
 The credit-risk lead approves a model on **Models**. *Roll back* returns to the model that was active before it.
@@ -56,5 +73,5 @@ restored model's scores.
 
 ## Not in this release
 
-No list limit, no hiding of *not a concern* loans, no drift monitoring, no alert when a job fails, no single sign-on.
-These belong to R2. Until then, look at **Imports** after each run.
+No drift monitoring, no alert when a job fails, no single sign-on.
+These come later in R2. Until then, look at **Imports** after each run.

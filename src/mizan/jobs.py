@@ -239,8 +239,9 @@ def run_pending(url: str) -> int:
                 run_weekly(url, job.payload["as_of"], job.payload.get("actor", "system"), job.payload.get("batch_id"))
             except Exception as e:  # noqa: BLE001 - one bad job must not stop the queue
                 # Our own messages carry no loan data; anything else is named by type only (SEC-06).
-                error = str(e) if isinstance(e, (RuntimeError, Conflict)) else type(e).__name__
-                log.error("job %s failed: %s", job.id, error)
+                ours = isinstance(e, (RuntimeError, Conflict))
+                error = str(e) if ours else type(e).__name__
+                log.error("job %s failed: %s", job.id, error, exc_info=not ours)
             c.execute(
                 sa.text("UPDATE job SET status = :s, error = :e, finished_at = now() WHERE id = :i"),
                 {"s": "failed" if error else "done", "e": error, "i": job.id},
@@ -252,7 +253,7 @@ def work_forever(url: str, pause: float = 5.0) -> None:
         try:
             run_pending(url)
         except sa.exc.SQLAlchemyError as e:
-            log.error("queue unavailable: %s", type(e).__name__)
+            log.error("queue unavailable: %s", type(e).__name__, exc_info=True)
         time.sleep(pause)
 
 

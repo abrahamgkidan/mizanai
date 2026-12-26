@@ -19,7 +19,8 @@ Exit code 0 is success, 2 is bad input or a rejected batch, 1 is any other failu
 | `mizan model register --model DIR [--report FILE] [--approve-as USER]` | Stores a model as a candidate. Only a credit-risk lead can be named in `--approve-as`. |
 | `mizan weekly --as-of DATE [--weeks N]` | Scores the current batch with the active model, for N weeks ending on DATE. |
 | `mizan reproduce --run ID` | Rescores a past run; exit 1 if any score differs. |
-| `mizan worker`, `mizan serve` | Job runner and web server. |
+| `mizan audit verify [--seal SEAL]` | Checks the audit log. Prints the number of events and the current seal, exit 0. If any event was changed, added or removed outside MizanAI, or does not fit an earlier `SEAL`, prints what is wrong and exits 1. |
+| `mizan worker`, `mizan serve` | Job runner and web server. `serve` uses HTTPS when `MIZAN_TLS_CERT` and `MIZAN_TLS_KEY` name PEM files. |
 
 ### validate report
 
@@ -75,6 +76,7 @@ Roles: `officer`, `risk_lead`, `auditor`, `admin`.
 | `POST /imports` | multipart: files `loans`, `schedule`, `payments`, `events`, `watchlist`; form `as_of` | 201 new batch, 200 same content seen before, 422 rejected. Body is the batch item. An accepted new batch queues scoring at `as_of`. An `as_of` in the future, or one where many instalments have fallen due since the last recorded payment, is refused with 409 and nothing is stored |
 | `GET /imports/{id}/defects.csv` | | CSV `table,line,codes`; admin |
 | `GET /audit` | `limit` | `{items: [{id, at, actor, action, object, detail}]}` |
+| `GET /audit/check` | `seal` (optional) | `{ok, events, seal, problem}`; auditor only. `problem` is null when `ok` is true; `seal` is null when it is false |
 | `GET /users` | | `{items: [{username, role, districts, active}]}` |
 | `POST /users` | `{username, password, role, districts}` | 201; 409 if it exists; 422 if the password is under 12 characters |
 | `GET /health` | | `{status: "ok"}`; no sign-in |
@@ -132,6 +134,31 @@ district, sector and product filters, like `insufficient_history`, and `count` i
 `state` is `paid`, `part_paid`, `unpaid` or `upcoming`. The timeline shows only what was recorded by `as_of`.
 `hidden_until` is set only while the loan is hidden. Decisions are listed newest first. `score` is null when history is insufficient.
 
+## Audit log (SEC-05)
+
+`audit_event` holds sign-ins, sign-outs, views (a loan page, the weekly list, the performance report), decisions, exports,
+imports, scoring runs, and changes to models, users and the review limit. No event holds a borrower ID, password or
+session token. Loan IDs do appear, because an auditor must see which loan was opened.
+
+- Each event carries a code (`mac`) made from its content, the event before it and a secret key. `audit_head`, one row,
+  marks the last event in the same way. So a changed, inserted, reordered or deleted event is found, the newest included.
+- The key is in the file named by `MIZAN_AUDIT_KEY_FILE`, or in `MIZAN_AUDIT_KEY`. It is never sent to the database.
+  Without a key, commands that write to the log stop with an error.
+- A *seal*, such as `1204-9f3a5c0e77b1d2aa`, stands for the log up to one event. A seal noted outside the server also shows
+  up a log that was put back to an older state, or rebuilt by someone who holds the key.
+- Events from before this version are sealed as they stand when `mizan db upgrade` first runs.
+
+## Encryption (SEC-06)
+
+`MIZAN_DATABASE_CA` names a PEM file. When it is set, every database connection uses TLS and checks the server's
+certificate and name against it, or fails. Data at rest is protected by encrypting the server's disk (INSTALL.md).
+
+## Logs (SEC-06)
+
+What the web server, worker and database write to their logs holds no loan ID, borrower ID, username typed at sign-in,
+password or session token, also when a request or job fails unexpectedly. An unexpected error is logged with its type and
+the places in the code it passed through, without its message.
+
 ## Python interfaces used by tests
 
 - `mizan.reasons.TEMPLATES`: `dict[str, str]`, template code to English format string.
@@ -143,4 +170,5 @@ district, sector and product filters, like `insufficient_history`, and `count` i
 
 Test fixtures in `tests/conftest.py`: `db_url` (a fresh migrated database for each test module),
 `book_dir` (300 synthetic loans, seed 7), `run_cli(*args, env=None, input=None)`, which returns a `CompletedProcess`.
+`MIZAN_AUDIT_KEY` is set for all tests, commands included.
 Tests that need the database skip nothing: they fail if `MIZAN_TEST_DATABASE_URL` is missing.

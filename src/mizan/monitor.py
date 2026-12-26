@@ -183,9 +183,18 @@ def _accuracy(book: Portfolio, past: pd.DataFrame, day: int, claimed: dict[str, 
 
 # ---------- storage ----------
 
-SHOWN = (
-    "SELECT DISTINCT ON (as_of) id, as_of, model_version_id FROM scoring_run ORDER BY as_of, chosen_at DESC, id DESC"
-)
+# Both start from the run shown for each date: the one asked for last.
+_LISTS = sa.text("""
+SELECT x.id, x.as_of, x.model_version_id, m.result
+FROM (SELECT DISTINCT ON (as_of) id, as_of, model_version_id FROM scoring_run
+      ORDER BY as_of, chosen_at DESC, id DESC) x
+LEFT JOIN monitoring m ON m.run_id = x.id ORDER BY x.as_of DESC LIMIT 52""")
+_PAST_SCORES = sa.text("""
+SELECT s.loan_id, x.as_of, s.status, s.score, s.flagged::int
+FROM (SELECT DISTINCT ON (as_of) id, as_of, model_version_id FROM scoring_run
+      ORDER BY as_of, chosen_at DESC, id DESC) x
+JOIN loan_score s ON s.run_id = x.id
+WHERE x.model_version_id = :m AND x.as_of BETWEEN CAST(:a AS date) AND CAST(:b AS date)""")
 
 
 def check_run(url: str, run_id: int, book: Portfolio, info: dict[str, Any]) -> int:
@@ -201,12 +210,7 @@ def check_run(url: str, run_id: int, book: Portfolio, info: dict[str, Any]) -> i
         day = to_day(run.as_of)
         last = day - MATURE_DAYS
         first = max(last - WINDOW_DAYS + 1, to_day(info["cutoff"]) + 1 if info.get("cutoff") else 0)
-        rows = c.execute(
-            sa.text(f"SELECT s.loan_id, x.as_of, s.status, s.score, s.flagged::int FROM ({SHOWN}) x "  # noqa: S608
-                    "JOIN loan_score s ON s.run_id = x.id WHERE x.model_version_id = :m "
-                    "AND x.as_of BETWEEN CAST(:a AS date) AND CAST(:b AS date)"),
-            {"m": run.model, "a": to_iso(first), "b": to_iso(last)},
-        ).all()  # fmt: skip
+        rows = c.execute(_PAST_SCORES, {"m": run.model, "a": to_iso(first), "b": to_iso(last)}).all()
     past = pd.DataFrame(rows, columns=["loan_id", "as_of", "status", "score", "flagged"])
     past["as_of"] = np.array([to_day(d) for d in past.as_of], dtype=np.int64)
     alerts: Alerts = []
@@ -244,10 +248,7 @@ def _model(c: sa.Connection, newest: Any, alerts: Alerts) -> dict[str, Any]:
 
 def latest(c: sa.Connection) -> dict[str, Any]:
     """The checks of the newest list, with its age today."""
-    rows = c.execute(
-        sa.text(f"SELECT x.id, x.as_of, x.model_version_id, m.result FROM ({SHOWN}) x "  # noqa: S608
-                "LEFT JOIN monitoring m ON m.run_id = x.id ORDER BY x.as_of DESC LIMIT 52")
-    ).all()  # fmt: skip
+    rows = c.execute(_LISTS).all()
     if not rows:
         return {"as_of": None, "run_id": None, "model_id": None, "alerts": [], "inputs": None, "scores": None,
                 "freshness": None, "accuracy": None, "model": None, "history": []}  # fmt: skip

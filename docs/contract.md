@@ -25,7 +25,7 @@ Exit code 0 is success, 2 is bad input or a rejected batch, 1 is any other failu
 | `mizan reproduce --run ID` | Rescores a past run; exit 1 if any score differs. |
 | `mizan user block --username U` | Closes an account and ends its sessions. |
 | `mizan audit verify [--seal SEAL]` | Checks the audit log. Prints the number of events and the current seal, exit 0. If any event was changed, added or removed outside MizanAI, or does not fit an earlier `SEAL`, prints what is wrong and exits 1. |
-| `mizan worker`, `mizan serve` | Job runner and web server. `serve` uses HTTPS when `MIZAN_TLS_CERT` and `MIZAN_TLS_KEY` name PEM files. |
+| `mizan worker`, `mizan serve` | Job runner and web server. `serve --workers N` runs N processes; the bundle runs three, so that one person's import does not slow the others. `serve` uses HTTPS when `MIZAN_TLS_CERT` and `MIZAN_TLS_KEY` name PEM files. |
 
 ### validate report
 

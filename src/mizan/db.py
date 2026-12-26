@@ -35,6 +35,9 @@ def url_from_env() -> str:
     return url
 
 
+POOL = 10  # kept open in each process, because a new connection takes 50 ms
+
+
 @lru_cache(maxsize=8)
 def engine(url: str) -> sa.Engine:
     u = sa.make_url(url)
@@ -44,8 +47,19 @@ def engine(url: str) -> sa.Engine:
     args = {"ssl_context": ssl.create_default_context(cafile=ca)} if ca else {}  # checks certificate and name
     # hide_parameters: an error must not carry the values it was given into a log (SEC-06)
     return sa.create_engine(
-        u, pool_pre_ping=True, pool_size=10, max_overflow=10, connect_args=args, hide_parameters=True
+        u, pool_pre_ping=True, pool_size=POOL, max_overflow=10, connect_args=args, hide_parameters=True
     )
+
+
+def warm_up(url: str) -> None:
+    """Open the whole pool now, so that the first people of the morning do not wait for it (OPS-05)."""
+    held = []
+    try:
+        for _ in range(POOL):
+            held.append(engine(url).connect())
+    finally:
+        for c in held:
+            c.close()
 
 
 def upgrade(url: str) -> None:

@@ -83,6 +83,7 @@ def register(sub: Any) -> None:
     p = sub.add_parser("serve", help="web server")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--workers", type=int, default=1, help="processes; one can use only one processor")
     p.set_defaults(run=serve)
 
 
@@ -231,13 +232,22 @@ def worker(a: argparse.Namespace) -> None:
 def serve(a: argparse.Namespace) -> None:
     import uvicorn
 
-    from mizan.api import create_app
-
     logs.setup()
     _check_key()  # stop now rather than at the first sign-in
     cert, key = os.environ.get("MIZAN_TLS_CERT") or None, os.environ.get("MIZAN_TLS_KEY") or None
     if bool(cert) != bool(key):
         raise RuntimeError("set both MIZAN_TLS_CERT and MIZAN_TLS_KEY, or neither")
     # Request paths hold loan numbers, so there is no access log; views are in the audit log instead.
-    uvicorn.run(create_app(db.url_from_env()), host=a.host, port=a.port, access_log=False, server_header=False,
-                log_config=None, ssl_certfile=cert, ssl_keyfile=key)  # fmt: skip
+    # A long import may keep a process from answering its parent, which must not take it for dead.
+    uvicorn.run("mizan.commands.server:web_process", factory=True, workers=a.workers, timeout_worker_healthcheck=600,
+                host=a.host, port=a.port, access_log=False, server_header=False, log_config=None,
+                ssl_certfile=cert, ssl_keyfile=key)  # fmt: skip
+
+
+def web_process() -> Any:
+    from mizan.api import create_app
+
+    logs.setup()
+    url = db.url_from_env()
+    db.warm_up(url)
+    return create_app(url)

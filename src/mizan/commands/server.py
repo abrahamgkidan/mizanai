@@ -12,7 +12,7 @@ from typing import Any
 
 import sqlalchemy as sa
 
-from mizan import db, jobs, logs, monitor, security, trail
+from mizan import db, jobs, logs, monitor, ops, security, trail
 from mizan.commands.offline import add_data, iso_date, open_batch
 
 ACTOR = "command line"
@@ -22,6 +22,9 @@ def register(sub: Any) -> None:
     p = sub.add_parser("db", help="database maintenance")
     s = p.add_subparsers(dest="action", required=True)
     s.add_parser("upgrade").set_defaults(run=lambda a: db.upgrade(db.url_from_env()))
+    s = s.add_parser("restored", help="finish a restore; restore.sh runs this")
+    s.add_argument("--file", required=True)
+    s.set_defaults(run=db_restored)
 
     p = sub.add_parser("user", help="manage accounts")
     actions = p.add_subparsers(dest="action", required=True)
@@ -55,6 +58,15 @@ def register(sub: Any) -> None:
 
     sub.add_parser("monitor", help="is the model still sound? exit 1 on an alert").set_defaults(run=monitoring)
 
+    sub.add_parser("status", help="failed jobs, a stuck queue, old backups; exit 1 on an alert").set_defaults(
+        run=status
+    )
+
+    p = sub.add_parser("job", help="queued work")
+    s = p.add_subparsers(dest="action", required=True).add_parser("retry", help="run a failed job again")
+    s.add_argument("--id", type=int, required=True)
+    s.set_defaults(run=job_retry)
+
     p = sub.add_parser("reproduce", help="score a past run again and compare")
     p.add_argument("--run", dest="run_id", type=int, required=True)
     p.set_defaults(run=reproduce)
@@ -71,6 +83,7 @@ def register(sub: Any) -> None:
     p = sub.add_parser("serve", help="web server")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--workers", type=int, default=1, help="processes; one can use only one processor")
     p.set_defaults(run=serve)
 
 
@@ -155,6 +168,33 @@ def monitoring(a: argparse.Namespace) -> int:
     return 1 if found["alerts"] else 0
 
 
+def status(a: argparse.Namespace) -> int:
+    with db.engine(db.url_from_env()).connect() as c:
+        found = ops.alerts(c)
+    for x in found:
+        again = f" Run it again with: job retry --id {x['job_id']}" if x["job_id"] else ""
+        print(f"ALERT {x['kind']}: {x['message']}{again}")
+    if not found:
+        print("no failed jobs, and the backups are up to date")
+    return 1 if found else 0
+
+
+def job_retry(a: argparse.Namespace) -> int:
+    with db.engine(db.url_from_env()).begin() as c:
+        try:
+            ops.retry(c, a.id, ACTOR)
+        except LookupError as e:
+            raise ValueError(str(e)) from None
+    print(f"job {a.id} is queued again")
+    return 0
+
+
+def db_restored(a: argparse.Namespace) -> int:
+    with db.engine(db.url_from_env()).begin() as c:
+        ops.restored(c, a.file, ACTOR)
+    return 0
+
+
 def reproduce(a: argparse.Namespace) -> int:
     same = jobs.reproduce(db.url_from_env(), a.run_id)
     print(f"run {a.run_id}: {'identical' if same else 'DIFFERENT'}")
@@ -192,13 +232,22 @@ def worker(a: argparse.Namespace) -> None:
 def serve(a: argparse.Namespace) -> None:
     import uvicorn
 
-    from mizan.api import create_app
-
     logs.setup()
     _check_key()  # stop now rather than at the first sign-in
     cert, key = os.environ.get("MIZAN_TLS_CERT") or None, os.environ.get("MIZAN_TLS_KEY") or None
     if bool(cert) != bool(key):
         raise RuntimeError("set both MIZAN_TLS_CERT and MIZAN_TLS_KEY, or neither")
     # Request paths hold loan numbers, so there is no access log; views are in the audit log instead.
-    uvicorn.run(create_app(db.url_from_env()), host=a.host, port=a.port, access_log=False, server_header=False,
-                log_config=None, ssl_certfile=cert, ssl_keyfile=key)  # fmt: skip
+    # A long import may keep a process from answering its parent, which must not take it for dead.
+    uvicorn.run("mizan.commands.server:web_process", factory=True, workers=a.workers, timeout_worker_healthcheck=600,
+                host=a.host, port=a.port, access_log=False, server_header=False, log_config=None,
+                ssl_certfile=cert, ssl_keyfile=key)  # fmt: skip
+
+
+def web_process() -> Any:
+    from mizan.api import create_app
+
+    logs.setup()
+    url = db.url_from_env()
+    db.warm_up(url)
+    return create_app(url)

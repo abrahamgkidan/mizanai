@@ -61,7 +61,7 @@ export function Imports({ user }: { user: User }) {
   const { data, error, reload } = useLoad<{ items: Batch[] }>("/imports");
   const [state, setState] = useState<{ busy?: boolean; bad?: string; good?: string }>({});
   const waiting = data?.items.some((b) => b.scoring?.status === "queued");
-  useEffect(() => { if (!waiting) return; const t = setInterval(reload, 4000); return () => clearInterval(t); }, [waiting, reload]);
+  useEffect(() => { if (!waiting) return; const end = Date.now() + 15 * 60000; const t = setInterval(() => { if (Date.now() < end) reload(); }, 4000); return () => clearInterval(t); }, [waiting, reload]);
   const send = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;

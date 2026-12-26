@@ -29,6 +29,8 @@ TABLE = {
     ("GET", "/imports"): {"risk_lead", "auditor", "admin"},
     ("POST", "/imports"): {"admin"},
     ("GET", "/imports/{id}/defects.csv"): {"admin"},
+    ("GET", "/alerts"): {"admin"},
+    ("POST", "/jobs/{id}/retry"): {"admin"},
     ("GET", "/audit"): {"auditor"},
     ("GET", "/audit/check"): {"auditor"},
     ("GET", "/users"): {"auditor", "admin"},
@@ -42,6 +44,10 @@ def request_for(bank):
     """A valid request for each endpoint, so that only the role can cause a refusal."""
     batch = bank.get("admin", "/imports")["items"][0]["id"]
     model = bank.get("risk_lead", "/models")[0]["id"]
+    # a finished job: the allowed role gets 409, never the 404 that a missing endpoint would also give
+    job = bank.sql(
+        "insert into job (kind, payload, status, finished_at) values ('score', jsonb_build_object("
+        "'actor', 'admin', 'batch_id', cast(:b as bigint), 'as_of', cast(:t as text)), 'done', now()) returning id", b=batch, t=T)[0][0]
 
     def make(method, path, who):
         kw = {}
@@ -56,7 +62,7 @@ def request_for(bank):
         elif path == "/auth/password":  # the right current password, so a 403 can only come from the role or the header
             same = PASSWORDS.get(who, PASSWORDS["risk_lead"])
             kw = {"json": {"current": same, "new": same}}
-        ident = batch if path.startswith("/imports") else model
+        ident = batch if path.startswith("/imports") else job if path.startswith("/jobs") else model
         return path.replace("{loan_id}", "BAD00").replace("{id}", str(ident)), kw
 
     return make
@@ -73,6 +79,8 @@ def test_permission_table(bank, request_for, method, path, role):
         assert r.status_code == 403, r.text
     elif path.endswith(("/approve", "/rollback")):
         assert r.status_code in (200, 409), r.text
+    elif path.endswith("/retry"):
+        assert r.status_code == 409, r.text
     else:
         assert r.status_code in (200, 201, 204), r.text
 

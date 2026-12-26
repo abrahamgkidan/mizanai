@@ -39,6 +39,9 @@ The script loads the images, makes the passwords, keys and certificates in `secr
 the service. Traffic between MizanAI and its database is encrypted too.
 The folder you unpacked is the installation. Keep it. All commands below run inside it.
 
+**Now copy `secrets/` to a safe place away from this server.** Without it no backup can be restored. Backups start by themselves;
+read BACKUP.md to send them to another machine.
+
 ## 3. Create the first accounts
 
 Each person has their own account. You are asked to type the first password (12 characters or more); the person
@@ -112,7 +115,8 @@ codes:   {loans: {sector: {"01": agriculture}}}        # the lender's code: our 
 
 ## Upgrade
 
-Take a backup (see BACKUP.md). Check the new bundle as in step 1. Unpack the new bundle, copy `secrets/`, `.env`, `exports/` and `work/` into it, and run
-its `install.sh`. It adds any secret that is new in this version. The database is kept.
+Take a backup: `docker compose run --rm backup once`, or as the BACKUP.md of your version says. Check the new bundle as in step 1. Unpack the new bundle, copy `secrets/`, `.env`, `exports/`,
+`work/` and `backups/` into it, and run
+its `install.sh`. It adds any secret that is new in this version, so copy `secrets/` to your safe place again. The database is kept.
 From the first R1 version: the address now starts with `https://`, `MIZAN_HTTPS` in `.env` is no longer needed, and a
 gateway must connect over HTTPS. Then note the first audit seal (OPERATE.md). Scores and decisions are never rewritten by an upgrade.

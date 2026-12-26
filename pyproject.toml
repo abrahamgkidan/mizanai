@@ -45,7 +45,7 @@ select = ["E", "F", "I", "B", "UP", "S", "C4", "SIM"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S"]
 "tests/spec/**" = ["S", "E501", "I", "SIM"]  # independent tests, left in their author's layout
-"scripts/**" = ["S603", "S607"]
+"scripts/**" = ["S311", "S603", "S607"]
 
 [tool.mypy]
 packages = ["mizan"]

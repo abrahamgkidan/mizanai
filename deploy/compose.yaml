@@ -65,6 +65,23 @@ services:
     command: ["worker"]
     networks: [inside]
 
+  # An encrypted copy of the database every 12 hours (OPS-03). See BACKUP.md.
+  backup:
+    image: mizan-db:${MIZAN_VERSION:-0.1.0}
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: [backup]
+    command: []
+    secrets: [database_password, database_cert, backup_key]
+    tmpfs: ["/tmp"]
+    volumes: ["${MIZAN_BACKUPS:-./backups}:/backups"]
+    networks: [inside]
+    depends_on:
+      db: {condition: service_healthy}
+
   # docker compose run --rm tool <any mizan command>
   tool:
     <<: *app
@@ -88,5 +105,6 @@ secrets:
   database_cert: {file: ./secrets/database_cert}
   database_key: {file: ./secrets/database_key}
   audit_key: {file: ./secrets/audit_key}
+  backup_key: {file: ./secrets/backup_key}
   web_cert: {file: ./secrets/web_cert}
   web_key: {file: ./secrets/web_key}

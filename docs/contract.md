@@ -18,11 +18,14 @@ Exit code 0 is success, 2 is bad input or a rejected batch, 1 is any other failu
 | `mizan import --data DIR [--mapping FILE] [--defects FILE]` | Loads a batch into the database. Exit 2 when rejected. |
 | `mizan model register --model DIR [--report FILE] [--approve-as USER --password-stdin]` | Stores a model as a candidate. A report that names no model or another one, or is not a full report, is refused. With `--approve-as`, the credit-risk lead named approves it with their own password, read from stdin; a wrong password counts towards the lock. If approval fails, the model stays a candidate and the exit code is 1. |
 | `mizan monitor` | Prints the latest monitoring result. Exit 0 when there is no alert, 1 when there is one or nothing has been scored. |
+| `mizan status` | Prints the alerts of `GET /alerts`, one a line, starting with `ALERT`. Exit 0 when there is none, 1 when there is one. |
+| `mizan job retry --id ID` | Queues a failed job again, as `POST /jobs/{id}/retry`. Exit 1 if that is refused. |
+| `mizan db restored --file NAME` | Run by `restore.sh` after a restore: ends every session and writes `restore_backup` to the audit log. |
 | `mizan weekly --as-of DATE [--weeks N]` | Scores the current batch with the active model, for N weeks ending on DATE. |
 | `mizan reproduce --run ID` | Rescores a past run; exit 1 if any score differs. |
 | `mizan user block --username U` | Closes an account and ends its sessions. |
 | `mizan audit verify [--seal SEAL]` | Checks the audit log. Prints the number of events and the current seal, exit 0. If any event was changed, added or removed outside MizanAI, or does not fit an earlier `SEAL`, prints what is wrong and exits 1. |
-| `mizan worker`, `mizan serve` | Job runner and web server. `serve` uses HTTPS when `MIZAN_TLS_CERT` and `MIZAN_TLS_KEY` name PEM files. |
+| `mizan worker`, `mizan serve` | Job runner and web server. `serve --workers N` runs N processes; the bundle runs three, so that one person's import does not slow the others. `serve` uses HTTPS when `MIZAN_TLS_CERT` and `MIZAN_TLS_KEY` name PEM files. |
 
 ### validate report
 
@@ -79,6 +82,8 @@ Roles: `officer`, `risk_lead`, `auditor`, `admin`.
 | `GET /imports` | | `{items: [{id, status, created_at, rows_total, rows_defective, defects, is_current, scoring}]}`. `scoring` is `{as_of, status, error}` of the scoring job, or null |
 | `POST /imports` | multipart: files `loans`, `schedule`, `payments`, `events`, `watchlist`; form `as_of` | 201 new batch, 200 same content seen before, 422 rejected. Body is the batch item. An accepted new batch queues scoring at `as_of`. An `as_of` in the future, or one where many instalments have fallen due since the last recorded payment, is refused with 409 and nothing is stored |
 | `GET /imports/{id}/defects.csv` | | CSV `table,line,codes`; admin |
+| `GET /alerts` | | see Operations; admin |
+| `POST /jobs/{id}/retry` | | `{id, status: "queued"}`; admin; 404 if there is no such job, 409 if it has not failed or its failure no longer matters |
 | `GET /audit` | `limit` | `{items: [{id, at, actor, action, object, detail}]}` |
 | `GET /audit/check` | `seal` (optional) | `{ok, events, seal, problem}`; auditor only. `problem` is null when `ok` is true; `seal` is null when it is false |
 | `GET /users` | | `{items: [{username, role, districts, active}]}` |
@@ -193,10 +198,49 @@ has null there, and scoring it again checks it. No loan or borrower ID appears.
 - **Model.** Alert when the newest list was made with a model that has since been rolled back, until it is scored again. A
   model approved after the list was made is no alert.
 
+## Operations (OPS-03, OPS-04, OPS-05)
+
+`GET /alerts` tells an administrator what needs attention:
+
+```json
+{"items": [{"kind": "job", "message": "...", "job_id": 7, "since": "2025-03-31T08:15:00+00:00"}]}
+```
+
+`kind` is one of these. `job_id` is null except for `job`. `since` is null when there never was a backup.
+
+- **`job`**: one for each failed job that still matters. `message` holds the date to be scored and the error. A failure stops
+  mattering when its date has since been scored from the current batch, by whatever means, or when its batch is no longer the current one. `since` is
+  when it failed. The rescoring after a rollback belongs to no batch.
+- **`queue`**: one when a job has waited over 15 minutes, because the worker is stopped or keeps failing. `since` is when
+  the oldest was queued.
+- **`backup`**: one when the last good backup started over 20 hours ago or there is none, or when the last attempt failed.
+  `since` is the start of the last good backup.
+
+Pages ask for `/alerts` by themselves, so it does not extend a session: 30 idle minutes still end it. The imports page asks
+for news for at most 15 minutes while a job waits, and that does count as use.
+
+No message holds a loan ID, borrower ID or password. MizanAI makes no outbound connection, so it sends no mail; the bank's own
+monitoring can run `mizan status`.
+
+**Running a job again.** A retry puts the same job back in the queue, where its waiting time starts again, and writes `retry_job` to the audit log. Of several
+retries at once, one succeeds and the others get 409. Scoring a date again never makes a second run for the same batch,
+model and date. A job cut short by a crash goes back to the queue by itself, and leaves nothing half done.
+
+**Backups.** The `backup` service writes an encrypted dump of the whole database to `backups/` whenever the last
+good one is over 12 hours old, reads it back in full, and only then counts it. It records each attempt in the table `backup (id, started_at,
+finished_at, file, bytes, error)`; `error` is null for a good one. The row is
+written when the attempt ends; one that was killed leaves none. A failed attempt is repeated after 10 minutes. After a
+good backup, files that this database made over 14 days ago are deleted, but never its newest three, nor any other file.
+A database without accounts is not backed up. `restore.sh FILE` restores one, on the same server or a new one, and
+keeps the database it replaces.
+
+**Targets**, on 4 vCPU and 16 GB: at most 24 hours of data lost, a restore within 4 hours, 10,000 loans scored within 10
+minutes, and 95% of API calls answered within 500 ms with 20 users.
+
 ## Audit log (SEC-05)
 
 `audit_event` holds sign-ins, sign-outs, views (a loan page, the weekly list, the performance report), decisions, exports,
-imports, scoring runs, and changes to models, users and the review limit. No event holds a borrower ID, password or
+imports, scoring runs, retried jobs, restored backups, and changes to models, users and the review limit. No event holds a borrower ID, password or
 session token. Loan IDs do appear, because an auditor must see which loan was opened.
 
 - Each event carries a code (`mac`) made from its content, the event before it and a secret key. `audit_head`, one row,

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ROLES, get, post, whenSignedOut, type Role, type User } from "./api";
 import icon from "./icon.svg";
 import { ModelReport, Models, Monitor } from "./models";
+import { Attention } from "./ops";
 import { Audit, Imports, Results, Users } from "./office";
 import { List, Loan } from "./review";
 import { Link, Page, Waiting, usePath } from "./ui";
@@ -39,6 +40,7 @@ function App() {
         <div className="links">{menu.map((m) => <Link key={m.path} to={m.path} current={m === here || (!!loan && m.path === "/") || (!!model && m.path === "/models")}>{m.label}</Link>)}</div>
         <Link to="/account" className="who" current={path === "/account"}>{user.username}<small>{ROLES[user.role]}</small></Link>
       </nav>
+      {user.role === "admin" && <Attention />}
       {loan && user.role !== "admin" ? <Loan key={loan[1]} id={decodeURIComponent(loan[1])} user={user} />
         : model && menu.some((m) => m.path === "/models") ? <ModelReport key={model[1]} id={Number(model[1])} user={user} />
         : path === "/account" ? <Account out={() => setUser(null)} />

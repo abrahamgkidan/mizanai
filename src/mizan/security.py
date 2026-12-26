@@ -119,14 +119,16 @@ def sign_in(c: sa.Connection, username: str, password: str) -> tuple[str, str | 
     return "ok", token
 
 
-def user_for(c: sa.Connection, token: str) -> User | None:
+def user_for(c: sa.Connection, token: str, active: bool = True) -> User | None:
+    """`active`: a person did this. A page that refreshes itself must not keep an unattended session alive."""
     row = c.execute(
         sa.text(
-            "UPDATE app_session s SET last_seen = now() FROM app_user u WHERE s.token_hash = :t AND u.id = s.user_id "
+            "UPDATE app_session s SET last_seen = CASE WHEN :a THEN now() ELSE s.last_seen END "
+            "FROM app_user u WHERE s.token_hash = :t AND u.id = s.user_id "
             "AND u.active AND s.expires_at > now() AND s.last_seen > now() - make_interval(mins => :m) "
             "RETURNING u.username, u.role, u.districts"
         ),
-        {"t": _token_hash(token), "m": IDLE_MINUTES},
+        {"t": _token_hash(token), "m": IDLE_MINUTES, "a": active},
     ).first()
     return User(row.username, row.role, tuple(row.districts)) if row else None
 

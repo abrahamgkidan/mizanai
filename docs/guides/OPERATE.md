@@ -7,7 +7,7 @@
    - *In use:* the batch was accepted. Scoring starts by itself and usually ends within a minute.
    - *Rejected:* over 2% of rows are defective. Nothing changed and the last good batch is still in use. Download the
      defect list, send it to whoever makes the export, and import a corrected file.
-3. Check that the batch says *Scored*. If it says *Failed*, read the message, fix the cause and see "Score again" below.
+3. Check that the batch says *Scored*. If scoring fails, a red notice on every page says so. See "When a job fails" below.
 4. **Officers:** open **Weekly list** and work from the top.
 
 Importing the same files twice does nothing. The date must not be in the future or much later than the export:
@@ -29,6 +29,21 @@ payments made since would look missed.
 
 Defective rows are set aside, never corrected. A loan that lost a row carries a warning on the list and on its page,
 because a payment that was left out can look like a missed one.
+
+## When a job fails
+
+A red notice at the top of every administrator page says what needs attention. MizanAI sends no mail, because it may not connect to
+anything outside. So look at the page each day, or let the bank's monitoring run `docker compose run --rm tool status`
+every hour; it exits with 1 when there is something to report.
+
+| Notice | Do this |
+|---|---|
+| *Scoring of ... failed* | Read the message and fix the cause. Then press *Run again*. That is always safe: it never makes a second list for the same data. |
+| ... and the message is one word, such as *OperationalError* | The cause was technical. Press *Run again*. If it fails again, read `docker compose logs --tail 100 worker`. |
+| *A job has waited over 15 minutes* | The worker is stopped or keeps crashing. Run `docker compose up -d worker` and read its log. The job starts by itself. |
+| *There is no backup yet*, *... over 20 hours old*, *The last backup failed* | See BACKUP.md. |
+
+A notice about scoring goes away once that date has been scored or a newer batch is in use.
 
 ## Check the audit log
 
@@ -54,6 +69,8 @@ Run these in the installation folder.
 |---|---|
 | Is it running? | `docker compose ps` |
 | Messages | `docker compose logs --tail 100 web worker` |
+| Does anything need attention? | `docker compose run --rm tool status` |
+| Run a failed job again | `docker compose run --rm tool job retry --id 7` |
 | Score again | `docker compose run --rm tool weekly --as-of 2025-03-31` |
 | Prove a past run | `docker compose run --rm tool reproduce --run 12` |
 | Stop, start | `docker compose stop`, `docker compose up -d` |
@@ -111,5 +128,4 @@ monitoring tools.
 
 ## Not in this release
 
-No alert when a job fails, no single sign-on.
-These come later in R2. Until then, look at **Imports** after each run.
+No single sign-on. It comes later in R2.

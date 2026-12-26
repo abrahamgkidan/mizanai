@@ -116,6 +116,10 @@ jobs:
           [ -s "$RUNNER_TEMP/logs.txt" ]
           if grep -nE '[LB][0-9]{5}|offline-check-' "$RUNNER_TEMP/logs.txt"; then exit 1; fi
           docker compose run --rm -T tool audit verify
+      - name: Speed, job recovery and restore (E-OPS-02)
+        run: |
+          python evals/generate_synthetic.py --out "$RUNNER_TEMP/book" --seed 5 --loans 10000
+          scripts/check_operations.sh "$RUNNER_TEMP"/server/mizan-* "$RUNNER_TEMP/book"
 
   scan:
     runs-on: ubuntu-latest

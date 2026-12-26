@@ -63,6 +63,15 @@ def create_user(c: sa.Connection, username: str, password: str, role: str, distr
     audit(c, actor, "user_create", username, role=role, districts=sorted(set(districts)))
 
 
+def block_user(c: sa.Connection, username: str, actor: str) -> None:
+    q = "UPDATE app_user SET active = false WHERE username = :u AND active RETURNING id"
+    user = c.execute(sa.text(q), {"u": username}).scalar()
+    if user is None:
+        raise ValueError("no open account has that username")
+    c.execute(sa.text("DELETE FROM app_session WHERE user_id = :i"), {"i": user})
+    audit(c, actor, "user_block", username)
+
+
 def _matches(stored: str, password: str) -> bool:
     try:
         return _hasher.verify(stored, password)
@@ -76,6 +85,8 @@ def sign_in(c: sa.Connection, username: str, password: str) -> tuple[str, str | 
     # One attempt per name at a time, so parallel guesses cannot slip past the counter.
     c.execute(sa.text("SELECT pg_advisory_xact_lock(7303, hashtext(:u))"), who)
     if c.execute(sa.text("SELECT 1 FROM login_failure WHERE username = :u AND locked_until > now()"), who).scalar():
+        known = c.execute(sa.text("SELECT 1 FROM app_user WHERE username = :u"), who).scalar()
+        audit(c, username if known else "unknown", "sign_in_refused")
         return "locked", None
     row = c.execute(sa.text("SELECT id, password_hash FROM app_user WHERE username = :u AND active"), who).first()
     # Hash something either way, so timing does not reveal which names exist.

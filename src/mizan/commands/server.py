@@ -24,7 +24,11 @@ def register(sub: Any) -> None:
     s.add_parser("upgrade").set_defaults(run=lambda a: db.upgrade(db.url_from_env()))
 
     p = sub.add_parser("user", help="manage accounts")
-    s = p.add_subparsers(dest="action", required=True).add_parser("create")
+    actions = p.add_subparsers(dest="action", required=True)
+    s = actions.add_parser("block", help="close an account and end its sessions")
+    s.add_argument("--username", required=True)
+    s.set_defaults(run=user_block)
+    s = actions.add_parser("create")
     s.add_argument("--username", required=True)
     s.add_argument("--role", required=True, choices=security.ROLES)
     s.add_argument("--district", nargs="*", default=[])
@@ -75,6 +79,13 @@ def user_create(a: argparse.Namespace) -> int:
         except FileExistsError as e:
             raise ValueError(str(e)) from e
     print(f"created {a.username} ({a.role})")
+    return 0
+
+
+def user_block(a: argparse.Namespace) -> int:
+    with db.engine(db.url_from_env()).begin() as c:
+        security.block_user(c, a.username, ACTOR)
+    print(f"blocked {a.username}")
     return 0
 
 
@@ -138,9 +149,14 @@ def source_check(a: argparse.Namespace) -> int:
     return 0
 
 
+def _check_key() -> None:
+    with db.engine(db.url_from_env()).connect() as c:
+        trail.check_key(c)
+
+
 def worker(a: argparse.Namespace) -> None:
     logs.setup()
-    trail.key()
+    _check_key()
     jobs.work_forever(db.url_from_env())
 
 
@@ -150,7 +166,7 @@ def serve(a: argparse.Namespace) -> None:
     from mizan.api import create_app
 
     logs.setup()
-    trail.key()  # stop now rather than at the first sign-in
+    _check_key()  # stop now rather than at the first sign-in
     cert, key = os.environ.get("MIZAN_TLS_CERT") or None, os.environ.get("MIZAN_TLS_KEY") or None
     if bool(cert) != bool(key):
         raise RuntimeError("set both MIZAN_TLS_CERT and MIZAN_TLS_KEY, or neither")

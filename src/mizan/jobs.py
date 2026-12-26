@@ -148,6 +148,7 @@ def run_weekly(url: str, as_of: str, actor: str = "system", batch_id: int | None
     if done is not None:
         with db.engine(url).begin() as c:
             c.execute(sa.text("UPDATE scoring_run SET chosen_at = clock_timestamp() WHERE id = :i"), {"i": done})
+            db.audit(c, actor, "score", f"run {done}", as_of=as_of, repeated=True)
         return done
     scored = score_day(book, model, to_day(as_of))
     return _save(url, scored, batch.id, batch.fingerprint, model_id, model, as_of, actor)

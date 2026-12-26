@@ -184,8 +184,7 @@ def _accuracy(book: Portfolio, past: pd.DataFrame, day: int, claimed: dict[str, 
 # ---------- storage ----------
 
 SHOWN = (
-    "SELECT DISTINCT ON (as_of) id, as_of, model_version_id, chosen_at FROM scoring_run "
-    "ORDER BY as_of, chosen_at DESC, id DESC"
+    "SELECT DISTINCT ON (as_of) id, as_of, model_version_id FROM scoring_run ORDER BY as_of, chosen_at DESC, id DESC"
 )
 
 
@@ -225,22 +224,28 @@ def check_run(url: str, run_id: int, book: Portfolio, info: dict[str, Any]) -> i
 
 def _model(c: sa.Connection, newest: Any, alerts: Alerts) -> dict[str, Any]:
     """Does the newest list still show a model that was rolled back?"""
-    active = c.execute(sa.text("SELECT id, approved_at FROM model_version WHERE status = 'active'")).one()
-    # A model approved after the list was made has simply not scored yet.
-    stuck = active.id != newest.model_version_id and active.approved_at < newest.chosen_at
+    # The active model, the one it replaced, and so on. A model that was rolled back is not in this line; one that was
+    # replaced by an approval is, and its list is simply waiting for the next run.
+    q = (
+        "WITH RECURSIVE line AS (SELECT id, previous_id, 0 AS step FROM model_version WHERE status = 'active' "
+        "UNION ALL SELECT m.id, m.previous_id, step + 1 FROM model_version m JOIN line ON m.id = line.previous_id) "
+        "SELECT id FROM line ORDER BY step"
+    )
+    line = c.execute(sa.text(q)).scalars().all()
+    stuck = newest.model_version_id not in line
     if stuck:
         text = (
             f"The newest list still shows model {newest.model_version_id}, which was rolled back. If this stays for "
             f"more than a few minutes, run `weekly --as-of {newest.as_of}` on the server."
         )
         alerts.append({"check": "model", "message": text})
-    return {"status": "alert" if stuck else "ok", "active_id": active.id, "note": None}
+    return {"status": "alert" if stuck else "ok", "active_id": line[0], "note": None}
 
 
 def latest(c: sa.Connection) -> dict[str, Any]:
     """The checks of the newest list, with its age today."""
     rows = c.execute(
-        sa.text(f"SELECT x.id, x.as_of, x.model_version_id, x.chosen_at, m.result FROM ({SHOWN}) x "  # noqa: S608
+        sa.text(f"SELECT x.id, x.as_of, x.model_version_id, m.result FROM ({SHOWN}) x "  # noqa: S608
                 "LEFT JOIN monitoring m ON m.run_id = x.id ORDER BY x.as_of DESC LIMIT 52")
     ).all()  # fmt: skip
     if not rows:

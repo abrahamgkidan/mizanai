@@ -47,8 +47,13 @@ def test_a_list_left_on_a_rolled_back_model_raises_an_alert(site):  # noqa: F811
     jobs.run_weekly(url, DAY)
     change(url, jobs.rollback_model, fourth)
     assert [x["check"] for x in look()["alerts"]].count("model") == 1  # and no worker is running
+    change(url, jobs.approve_model, add_model(url, site["tmp"] / "m6", 0.33, "sixth"))
+    assert look()["model"]["status"] == "alert"  # the list is still from the model rolled back
     jobs.run_pending(url)
     assert look()["model"]["status"] == "ok"
+    for n in (7, 8):
+        change(url, jobs.approve_model, add_model(url, site["tmp"] / f"m{n}", 0.33 + n / 100, str(n)))
+    assert look()["model"]["status"] == "ok"  # replaced twice, never rolled back
 
 
 def test_only_a_full_report_can_be_registered(site):  # noqa: F811

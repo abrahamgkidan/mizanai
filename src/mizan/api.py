@@ -27,8 +27,9 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 from mizan import adoption, amharic, db, export, jobs, monitor, ops, review, security, trail
 from mizan.ingest import BadInput, Mapping, read_batch
@@ -77,17 +78,29 @@ class NewUser(BaseModel):
     districts: list[Name] = []
 
 
+def _printable(text: str) -> str:
+    if not text.isprintable():
+        raise ValueError("invisible characters")
+    return text
+
+
+Person = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), AfterValidator(_printable)
+]
+
+
 class Targets(BaseModel):
     reviewed: float = Field(gt=0, le=1)
     acted: float = Field(gt=0, le=1)
-    signed_by: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    signed_by: Person
     signed_on: date
 
 
 class Wording(BaseModel):
     amharic: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-    approved_by: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    approved_by: Person
     approved_on: date
+    english: str | None = None
 
 
 Status = Literal["none", "keep_watching", "contact_borrower", "prepare_restructuring", "not_a_concern"]
@@ -289,7 +302,7 @@ def templates(user: LeadOrAuditor, c: Db) -> dict[str, Any]:
 
 @r.post("/templates/{code}")
 def approve_wording(code: str, body: Wording, user: Lead, c: Db) -> dict[str, Any]:
-    return amharic.approve(c, user.username, code, body.amharic, body.approved_by, body.approved_on)
+    return amharic.approve(c, user.username, code, body.amharic, body.approved_by, body.approved_on, body.english)
 
 
 @r.post("/templates/{code}/withdraw")
@@ -505,6 +518,13 @@ def create_app(database_url: str) -> FastAPI:
         return JSONResponse({"detail": "a value is not valid"}, 422)
 
     app.add_exception_handler(sa.exc.DBAPIError, bad_value)
+
+    def bad_body(_request: Request, exc: Exception) -> JSONResponse:
+        """Says what is wrong without sending back what was sent, which can be a password or half a character."""
+        errors = exc.errors() if isinstance(exc, RequestValidationError) else []
+        return JSONResponse({"detail": [{k: e[k] for k in ("type", "loc", "msg")} for e in errors]}, 422)
+
+    app.add_exception_handler(RequestValidationError, bad_body)
 
     @app.get("/{path:path}", include_in_schema=False)
     def screen(path: str) -> FileResponse:

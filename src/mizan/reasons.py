@@ -30,6 +30,13 @@ TEMPLATES: dict[str, str] = {
     "LONGEST_SHORT_OPEN": "The longest delay among the instalments due so far is {longest} and still running.",
 }
 
+# What a reason refers to.
+PERIODS: dict[str, str] = {
+    "PERIOD_ONE": "instalment due {start}",
+    "PERIOD": "instalments due {start} to {end}",
+    "AS_OF": "as of {day}",
+}
+
 # Phrases that claim a cause, accuse the borrower, or present an outcome as certain (EXP-04).
 BANNED_PHRASES: tuple[str, ...] = (
     "because", "due to", "caused by", "as a result of", "owing to", "resulting from", "leads to",
@@ -102,7 +109,7 @@ def _days(v: float) -> str:
 def _period(p: dict[str, tuple[int, int]], *parts: str) -> str:
     spans = [p[x] for x in parts if x in p]
     lo, hi = min(s[0] for s in spans), max(s[1] for s in spans)
-    return f"instalment due {to_iso(lo)}" if lo == hi else f"instalments due {to_iso(lo)} to {to_iso(hi)}"
+    return PERIODS["PERIOD_ONE" if lo == hi else "PERIOD"].format(start=to_iso(lo), end=to_iso(hi))
 
 
 def _write(kind: str, row: Any, periods: dict[str, tuple[int, int]], day: int) -> Reason:
@@ -116,7 +123,7 @@ def _write(kind: str, row: Any, periods: dict[str, tuple[int, int]], day: int) -
         code = "SPLIT" if row.instalments_due >= 6 else "SPLIT_SHORT"
         metrics, period = ["split_count_last6"], _period(periods, "last6")
     elif kind == "OVERDUE":
-        metrics, period = ["days_past_due"], f"as of {to_iso(day)}"
+        metrics, period = ["days_past_due"], PERIODS["AS_OF"].format(day=to_iso(day))
     else:
         running = row.days_past_due > 0 and row.days_past_due >= row.max_days_late_last6
         code = "LONGEST" + ("" if row.instalments_due >= 6 else "_SHORT") + ("_OPEN" if running else "")

@@ -27,10 +27,11 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
-from mizan import adoption, db, export, jobs, monitor, ops, review, security, trail
+from mizan import adoption, amharic, db, export, jobs, monitor, ops, review, security, trail
 from mizan.ingest import BadInput, Mapping, read_batch
 from mizan.security import User
 
@@ -77,11 +78,30 @@ class NewUser(BaseModel):
     districts: list[Name] = []
 
 
+def _printable(text: str) -> str:
+    text = " ".join(text.split())  # a name copied from Word can hold other kinds of spaces
+    if not text.isprintable():
+        raise ValueError("invisible characters")
+    return text
+
+
+Person = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200), AfterValidator(_printable)
+]
+
+
 class Targets(BaseModel):
     reviewed: float = Field(gt=0, le=1)
     acted: float = Field(gt=0, le=1)
-    signed_by: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    signed_by: Person
     signed_on: date
+
+
+class Wording(BaseModel):
+    amharic: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    approved_by: Person
+    approved_on: date
+    english: str | None = None
 
 
 Status = Literal["none", "keep_watching", "contact_borrower", "prepare_restructuring", "not_a_concern"]
@@ -203,7 +223,7 @@ def _file(name: str, kind: export.Format, body: bytes) -> Response:
 @r.get("/worklist/export")
 def export_worklist(
     user: Reader, c: Db, format: export.Format, district: str | None = None, sector: str | None = None,
-    product: str | None = None, decision_status: Status | None = None,
+    product: str | None = None, decision_status: Status | None = None, reasons: Literal["en", "am"] = "en",
 ) -> Response:  # fmt: skip
     found = review.worklist(c, user, district, sector, product, decision_status)
     if found["as_of"] is None:
@@ -213,10 +233,13 @@ def export_worklist(
         raise HTTPException(422, f"a PDF holds at most {export.PDF_ROWS:,} loans; choose Excel")
     filters = {"district": district, "sector": sector, "product": product, "decision_status": decision_status}
     used = {k: v for k, v in filters.items() if v is not None}
+    if reasons == "am":
+        for x in found["items"]:
+            x["main_reason"] = x["main_reason_amharic"] or x["main_reason"]
     body = export.make(format, export.weekly_list(found, used, user))
     # Logged last: the audit log stays locked from here to the end of the request.
     db.audit(c, user.username, "export", "weekly list", format=format, as_of=found["as_of"],
-             loans=len(found["items"]), **used)  # fmt: skip
+             loans=len(found["items"]), **used, **({"reasons": "am"} if reasons == "am" else {}))  # fmt: skip
     return _file(f"mizan-weekly-list-{found['as_of']}", format, body)
 
 
@@ -271,6 +294,21 @@ def export_monthly(user: LeadOrAuditor, c: Db, format: export.Format, month: Mon
 @r.post("/targets")
 def post_targets(body: Targets, user: Lead, c: Db) -> dict[str, Any]:
     return adoption.set_targets(c, user.username, body.reviewed, body.acted, body.signed_by, body.signed_on)
+
+
+@r.get("/templates")
+def templates(user: LeadOrAuditor, c: Db) -> dict[str, Any]:
+    return amharic.templates(c)
+
+
+@r.post("/templates/{code}")
+def approve_wording(code: str, body: Wording, user: Lead, c: Db) -> dict[str, Any]:
+    return amharic.approve(c, user.username, code, body.amharic, body.approved_by, body.approved_on, body.english)
+
+
+@r.post("/templates/{code}/withdraw")
+def withdraw_wording(code: str, user: Lead, c: Db) -> dict[str, Any]:
+    return amharic.withdraw(c, user.username, code)
 
 
 @r.get("/models")
@@ -481,6 +519,13 @@ def create_app(database_url: str) -> FastAPI:
         return JSONResponse({"detail": "a value is not valid"}, 422)
 
     app.add_exception_handler(sa.exc.DBAPIError, bad_value)
+
+    def bad_body(_request: Request, exc: Exception) -> JSONResponse:
+        """Says what is wrong without sending back what was sent, which can be a password or half a character."""
+        errors = exc.errors() if isinstance(exc, RequestValidationError) else []
+        return JSONResponse({"detail": [{k: e[k] for k in ("type", "loc", "msg")} for e in errors]}, 422)
+
+    app.add_exception_handler(RequestValidationError, bad_body)
 
     @app.get("/{path:path}", include_in_schema=False)
     def screen(path: str) -> FileResponse:

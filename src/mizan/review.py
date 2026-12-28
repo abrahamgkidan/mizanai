@@ -8,6 +8,7 @@ import numpy as np
 import sqlalchemy as sa
 
 from mizan import db
+from mizan.amharic import Wording
 from mizan.asof import Portfolio
 from mizan.dates import NEVER, to_day, to_iso
 from mizan.jobs import Conflict
@@ -69,7 +70,7 @@ def _flagged(c: sa.Connection, run: Any, user: User | None) -> Any:
             # The places are given out over the whole bank first, and only then narrowed to the user's districts.
             f"{_SHOWN} SELECT * FROM ("  # noqa: S608  # nosec B608
             "SELECT s.loan_id, l.sector, l.district, l.product, s.outstanding, l.currency, s.score, "
-            "r.sentence AS main_reason, coalesce(d.decision, 'none') AS decision_status, "
+            "r.sentence AS main_reason, r.code AS main_code, coalesce(d.decision, 'none') AS decision_status, "
             "coalesce(a.records, 0) AS records_set_aside, h.hidden_until, "
             "row_number() OVER (PARTITION BY h.hidden_until IS NULL "
             "                   ORDER BY s.score DESC, s.outstanding DESC, s.loan_id) AS place "
@@ -110,7 +111,9 @@ def worklist(
     flagged = _flagged(c, run, user)
     listed = [f for f in flagged if f.hidden_until is None and f.place <= limit]
     weeks = _weeks_flagged(c, [f.loan_id for f in listed])
-    items = [{"rank": i, **{k: v for k, v in f._mapping.items() if k not in ("hidden_until", "place")},
+    say, inner = Wording(c), ("hidden_until", "place", "main_code")
+    items = [{"rank": i, **{k: v for k, v in f._mapping.items() if k not in inner},
+              "main_reason_amharic": say.reason(f.main_code, f.main_reason),
               "weeks_flagged": weeks[f.loan_id]} for i, f in enumerate(listed, 1)]  # fmt: skip
     want = {"district": district, "sector": sector, "product": product}
 
@@ -184,6 +187,7 @@ def loan_page(c: sa.Connection, user: User, loan_id: str) -> dict[str, Any]:
         sa.text("SELECT code, sentence, period, evidence FROM reason WHERE run_id = :r AND loan_id = :l "
                 "ORDER BY position"), key,
     ).all()  # fmt: skip
+    say = Wording(c)
     history = c.execute(
         sa.text(f"SELECT x.as_of, s.score, s.status, s.flagged FROM ({_CURRENT}) x "  # noqa: S608  # nosec B608
                 "JOIN loan_score s ON s.run_id = x.id WHERE s.loan_id = :l ORDER BY x.as_of"), key,
@@ -202,7 +206,8 @@ def loan_page(c: sa.Connection, user: User, loan_id: str) -> dict[str, Any]:
         "status": status,
         "score": shown(s) if s else None,
         "flagged": bool(s and s.flagged),
-        "reasons": [dict(r._mapping) for r in reasons],
+        "reasons": [{**r._mapping, "amharic": say.reason(r.code, r.sentence), "period_amharic": say.period(r.period)}
+                    for r in reasons],
         "records_set_aside": left_out,
         "hidden_until": s.hidden_until.isoformat() if s and s.hidden_until else None,
         "timeline": _timeline(book, day),

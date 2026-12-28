@@ -5,12 +5,16 @@ export interface LoanRow {
   loan_id: string; sector: string; district: string; product: string; outstanding: number; currency: string;
 }
 export interface ListItem extends LoanRow {
-  rank: number; score: number; main_reason: string; records_set_aside: number; weeks_flagged: number; decision_status: Decision | "none";
+  rank: number; score: number; main_reason: string; main_reason_amharic: string | null; records_set_aside: number; weeks_flagged: number; decision_status: Decision | "none";
 }
 export interface Worklist {
   as_of: string | null; total_flagged: number; capacity: number; left_off: number; items: ListItem[];
   hidden: { count: number; items: (LoanRow & { score: number; hidden_until: string })[] };
   insufficient_history: { count: number; items: LoanRow[] };
+}
+export interface Template {
+  code: string; english: string; draft: string; amharic: string | null; approved_by: string | null; approved_on: string | null; set_by: string | null;
+  example: { english: string; draft: string; amharic: string | null };
 }
 export interface Instalment {
   instalment_no: number; due_date: string; amount_due: number; paid_in_full_at: string | null; amount_paid: number;
@@ -25,7 +29,7 @@ export interface LoanPage {
     borrower_id: string; disbursed_at: string; principal: number; frequency_months: number; instalment_count: number;
   };
   as_of: string; run_id: number; status: "scored" | "insufficient_history" | "not_eligible"; score: number | null; flagged: boolean;
-  reasons: { code: string; sentence: string; period: string; evidence: { metric: string; value: number }[] }[];
+  reasons: { code: string; sentence: string; period: string; amharic: string | null; period_amharic: string | null; evidence: { metric: string; value: number }[] }[];
   records_set_aside: number; hidden_until: string | null; timeline: Instalment[]; score_history: ScorePoint[]; decisions: DecisionEntry[];
 }
 export interface Side {

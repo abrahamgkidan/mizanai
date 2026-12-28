@@ -95,6 +95,20 @@ Officers get only their own districts. Each export is in the audit log. Above 2,
 An exported file is loan data outside MizanAI: nobody can see who opens it. Keep it on the bank's own machines, do not mail it outside,
 and delete it when it is no longer needed.
 
+## Amharic reasons
+
+MizanAI has a draft in Amharic of each reason. **The drafts have not been checked by a fluent speaker**, and officers never see them.
+
+1. Ask a fluent credit professional to go through the page **Amharic**: is it correct, clear and polite, and does it say the same as the English?
+2. Have them approve every wording in writing, corrections included. Keep that paper.
+3. The credit-risk lead enters who approved and when, corrects the wording where asked, and presses *Approve wording* for each one.
+
+From then on *Reasons in* on the weekly list and the loan page offers አማርኛ. Exports follow that choice. A reason without an approved wording
+stays in English. *Withdraw* takes a wording away at once. Numbers come from the English sentence, so both languages always show the same.
+If a new version of MizanAI changes the English of a reason, its Amharic must be approved again.
+
+Only the reasons are in Amharic, not the rest of the page. Dates are in the Western calendar and say so (እ.ኤ.አ.).
+
 ## Loans marked not a concern
 
 *Not a concern* hides a flagged loan from everyone's list for 30 days, and the next loan takes its place. It comes back

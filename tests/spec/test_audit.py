@@ -123,6 +123,14 @@ def _targets(b):
     assert b.call("risk_lead", "POST", "/targets", json=body).status_code == 200
 
 
+def _wording(b, step):
+    """Approve an Amharic wording (EXP-06) and, for `withdraw`, take it back."""
+    body = {"amharic": "ከ {start} እስከ {end}", "approved_by": "Test approver", "approved_on": "2024-01-31"}
+    assert b.call("risk_lead", "POST", "/templates/PERIOD", json=body).status_code == 200
+    if step == "withdraw":
+        assert b.call("risk_lead", "POST", "/templates/PERIOD/withdraw").status_code == 200
+
+
 def _decide(b):
     body = {"decision": "keep_watching", "note": f"BBAD00 rang; {PASSWORDS['officer']}"}
     assert b.call("officer", "POST", "/loans/BAD00/decisions", json=body).status_code == 201
@@ -178,6 +186,8 @@ KINDS = {
     ),
     "monthly_report": (lambda b, **k: b.get("auditor", "/reports/monthly"), "auditor", "view", ""),
     "targets": (lambda b, **k: _targets(b), "risk_lead", "^set_targets$", ""),
+    "wording_approval": (lambda b, **k: _wording(b, "approve"), "risk_lead", "^approve_wording$", ""),
+    "wording_withdrawal": (lambda b, **k: _wording(b, "withdraw"), "risk_lead", "^withdraw_wording$", ""),
 }
 
 

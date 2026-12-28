@@ -24,6 +24,9 @@ TABLE = {
     ("GET", "/reports/monthly"): RA,
     ("GET", "/reports/monthly/export"): RA,
     ("POST", "/targets"): {"risk_lead"},
+    ("GET", "/templates"): RA,
+    ("POST", "/templates/{code}"): {"risk_lead"},
+    ("POST", "/templates/{code}/withdraw"): {"risk_lead"},
     ("GET", "/reports/performance"): RA,
     ("GET", "/models"): RA,
     ("GET", "/models/{id}/report"): RA,
@@ -40,6 +43,7 @@ TABLE = {
     ("GET", "/users"): {"auditor", "admin"},
     ("POST", "/users"): {"admin"},
 }
+WORDING = {"amharic": "ከ {start} እስከ {end}", "approved_by": "Test approver", "approved_on": "2024-01-31"}  # EXP-06
 PUBLIC = {("GET", "/health"), ("POST", "/auth/login")}
 
 
@@ -63,6 +67,10 @@ def request_for(bank):
             kw = {"params": {"format": "xlsx"}}
         elif path == "/targets":
             kw = {"json": {"reviewed": 0.7, "acted": 0.25, "signed_by": "Test signer", "signed_on": "2024-01-31"}}
+        elif path == "/templates/{code}":
+            kw = {"json": WORDING}
+        elif path == "/templates/{code}/withdraw":  # with something to withdraw, so that the allowed role gets 200
+            assert bank.call("risk_lead", "POST", "/templates/PERIOD", json=WORDING).status_code == 200
         elif (method, path) == ("POST", "/imports"):
             kw = {"files": upload(bank.data), "data": {"as_of": T}}
         elif (method, path) == ("POST", "/users"):
@@ -71,7 +79,7 @@ def request_for(bank):
             same = PASSWORDS.get(who, PASSWORDS["risk_lead"])
             kw = {"json": {"current": same, "new": same}}
         ident = batch if path.startswith("/imports") else job if path.startswith("/jobs") else model
-        return path.replace("{loan_id}", "BAD00").replace("{id}", str(ident)), kw
+        return path.replace("{loan_id}", "BAD00").replace("{id}", str(ident)).replace("{code}", "PERIOD"), kw
 
     return make
 

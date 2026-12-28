@@ -51,4 +51,13 @@ export function Page({ title, aside, children }: { title: ReactNode; aside?: Rea
 export function Export({ path, query = "", loans = 0 }: { path: string; query?: string; loans?: number }) {
   return <p className="export">Export{(loans > 2000 ? ["xlsx"] : ["pdf", "xlsx"]).map((f) => <a key={f} href={`/api${path}/export?format=${f}${query && `&${query}`}`} download>{f === "pdf" ? "PDF" : "Excel"}</a>)}</p>;
 }
+const KEY = "mizan-reasons";
+/** Whether the reader wants the reasons in Amharic. Kept in this browser. */
+export function useAmharic(): [boolean, (on: boolean) => void] {
+  const [on, set] = useState(() => localStorage.getItem(KEY) === "am");
+  return [on, (v) => { localStorage.setItem(KEY, v ? "am" : "en"); set(v); }];
+}
+export function Language({ am, set }: { am: boolean; set: (on: boolean) => void }) {
+  return <label>Reasons in<select value={am ? "am" : "en"} onChange={(e) => set(e.target.value === "am")}><option value="en">English</option><option value="am" lang="am">አማርኛ</option></select></label>;
+}
 export const Tag = ({ kind, children }: { kind: string; children: ReactNode }) => <span className={`tag ${kind}`}>{children}</span>;

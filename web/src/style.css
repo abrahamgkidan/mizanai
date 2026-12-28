@@ -1,3 +1,5 @@
+@font-face { font-family: "Mizan Ethiopic"; src: url("../../src/mizan/fonts/NotoSansEthiopic-Regular.ttf"); font-weight: 400; unicode-range: U+1200-139F, U+2D80-2DDF, U+AB00-AB2F; }
+@font-face { font-family: "Mizan Ethiopic"; src: url("../../src/mizan/fonts/NotoSansEthiopic-Bold.ttf"); font-weight: 600 700; unicode-range: U+1200-139F, U+2D80-2DDF, U+AB00-AB2F; }
 :root {
   color-scheme: light;
   --ink: #15211f; --soft: #56645f; --line: #dbe2df; --wash: #f3f6f5; --surface: #fff;
@@ -6,7 +8,7 @@
   --series-1: #257de0; --series-2: #f47230;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--surface); color: var(--ink); font: 15px/1.5 system-ui, "Segoe UI", "Noto Sans Ethiopic", sans-serif; }
+body { margin: 0; background: var(--surface); color: var(--ink); font: 15px/1.5 system-ui, "Segoe UI", "Mizan Ethiopic", sans-serif; }
 h1 { font-size: 26px; line-height: 1.2; letter-spacing: -.01em; margin: 0; text-wrap: balance; }
 h2 { font-size: 17px; margin: 0 0 10px; }
 p { margin: 0 0 10px; }
@@ -109,3 +111,5 @@ form.limit { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin
 @media (max-width: 1240px) { .attention { margin: 18px 28px 0; } }
 @media (max-width: 860px) { .attention { margin: 14px 16px 0; } }
 .export { display: flex; gap: 12px; margin: 4px 0 0; color: var(--soft); } .pick { display: flex; gap: 18px; align-items: flex-end; } .pick .export { margin-bottom: 9px; }
+.wordings { list-style: none; margin: 0; padding: 0; max-width: 760px; } .wordings > li { padding: 20px 0; border-bottom: 1px solid var(--line); display: grid; gap: 10px; }
+.wordings p { margin: 0; } .wordings [lang=am] { font-size: 16px; line-height: 1.6; } .approver { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 8px; } .approver label { min-width: 220px; }

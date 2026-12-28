@@ -5,7 +5,7 @@ import {
 } from "./api";
 import { Lateness, ScoreHistory } from "./charts";
 import { AlertLine } from "./models";
-import { Export, Link, Page, Tag, Waiting, useLoad } from "./ui";
+import { Export, Language, Link, Page, Tag, Waiting, useAmharic, useLoad } from "./ui";
 
 // Filters outlive a visit to a loan page, so an officer returns to the same list.
 let remembered: Record<string, string> = {};
@@ -13,6 +13,7 @@ let remembered: Record<string, string> = {};
 export function List({ user }: { user: User }) {
   const [f, setF] = useState(remembered);
   const q = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
+  const [wanted, want] = useAmharic();
   const everything = useLoad<Worklist>("/worklist");
   const some = useLoad<Worklist>(q ? `/worklist?${q}` : null);
   const { data, error, reload } = q ? some : everything;
@@ -31,11 +32,13 @@ export function List({ user }: { user: User }) {
   if (!w.as_of) return (
     <Page title="Weekly list"><div className="empty"><h2>No loans have been scored yet</h2><p>The list appears once an administrator has imported a batch and a credit-risk lead has approved a model.</p></div></Page>
   );
+  const offered = [...w.items, ...(everything.data?.items ?? [])].some((x) => x.main_reason_amharic);
+  const am = offered && wanted;
   const filtered = Object.values(f).some(Boolean);
   const all = everything.data ?? (filtered ? undefined : w);
   const listed = all && all.total_flagged - all.left_off - all.hidden.count;
   return (
-    <Page title="Weekly list" aside={<div><p className="quiet">Records as of {date(w.as_of)}</p><Export path="/worklist" query={q} loans={w.items.length + w.hidden.items.length + w.insufficient_history.items.length} /></div>}>
+    <Page title="Weekly list" aside={<div><p className="quiet">Records as of {date(w.as_of)}</p><Export path="/worklist" query={[q, am && "reasons=am"].filter(Boolean).join("&")} loans={w.items.length + w.hidden.items.length + w.insufficient_history.items.length} /></div>}>
       {user.role !== "officer" && <AlertLine />}
       <div className="filters">
         {pick("district", "District")}{pick("sector", "Sector")}{pick("product", "Product")}
@@ -45,6 +48,7 @@ export function List({ user }: { user: User }) {
             {Object.entries(DECISIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
+        {offered && <Language am={am} set={want} />}
         {filtered && <button className="plain" onClick={() => { remembered = {}; setF({}); }}>Clear filters</button>}
         <p className="count">{filtered ? `${w.items.length}${listed === undefined ? "" : ` of ${listed}`} loans on the list` : `${listed} loans on the list`}</p>
       </div>
@@ -57,7 +61,7 @@ export function List({ user }: { user: User }) {
             <tr key={x.loan_id}>
               <td className="n rank">{x.rank}</td>
               <td><Link to={`/loans/${encodeURIComponent(x.loan_id)}`} className="loan">{x.loan_id}</Link><small>{words(x.product)}</small></td>
-              <td className="why">{x.main_reason}{x.records_set_aside > 0 && <small className="warn">Check first: {x.records_set_aside} defective records for this loan were left out.</small>}</td>
+              <td className="why">{am && x.main_reason_amharic ? <span lang="am">{x.main_reason_amharic}</span> : x.main_reason}{x.records_set_aside > 0 && <small className="warn">Check first: {x.records_set_aside} defective records for this loan were left out.</small>}</td>
               <td>{words(x.sector)}</td><td>{x.district}</td>
               <td className="n">{money(x.outstanding)}<small>{x.currency}</small></td>
               <td className="n">{x.weeks_flagged}</td>
@@ -122,9 +126,12 @@ const EVERY: Record<number, string> = { 1: "monthly", 3: "quarterly", 6: "half-y
 export function Loan({ id, user }: { id: string; user: User }) {
   const { data: d, error, reload } = useLoad<LoanPage>(`/loans/${encodeURIComponent(id)}`);
   const [all, setAll] = useState(false);
+  const [wanted, want] = useAmharic();
   if (!d) return <Page title={id}><Waiting error={error} reload={reload} /></Page>;
   const past = d.timeline.filter((t) => t.state !== "upcoming").reverse();
   const l = d.loan;
+  const offered = d.reasons.some((r) => r.amharic);
+  const am = offered && wanted;
   return (
     <Page
       title={<><Link to="/" className="back">Weekly list</Link>{l.loan_id}</>}
@@ -146,7 +153,11 @@ export function Loan({ id, user }: { id: string; user: User }) {
           <h2 id="why">{d.flagged ? "Why this loan is flagged" : "This loan is not flagged"}</h2>
           {d.status === "insufficient_history" && <p>Fewer than three instalments have fallen due, so its risk is unknown.</p>}
           {d.status === "not_eligible" && <p>It is outside early warning on {date(d.as_of)}: 30 or more days past due, already restructured or written off, or finished.</p>}
-          <ol className="reasons">{d.reasons.map((r) => <li key={r.code}><p>{r.sentence}</p><small>{words(r.period).replace(/\d{4}-\d\d-\d\d/g, date)}</small></li>)}</ol>
+          {offered && <div className="filters"><Language am={am} set={want} /></div>}
+          <ol className="reasons">{d.reasons.map((r) => (
+            <li key={r.code}>{am && r.amharic ? <p lang="am">{r.amharic}</p> : <p>{r.sentence}</p>}
+              {am && r.period_amharic ? <small lang="am">{r.period_amharic}</small> : <small>{words(r.period).replace(/\d{4}-\d\d-\d\d/g, date)}</small>}</li>
+          ))}</ol>
           <p className="quiet">Records as of {date(d.as_of)}{d.score !== null && `. Risk score ${d.score.toFixed(2)}, used for ranking only`}.</p>
           <Lateness timeline={d.timeline} />
           <ScoreHistory points={d.score_history} />

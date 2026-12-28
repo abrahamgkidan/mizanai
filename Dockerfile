@@ -4,6 +4,7 @@ WORKDIR /build/web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=secret,id=ca NODE_EXTRA_CA_CERTS=$([ -f /run/secrets/ca ] && echo /run/secrets/ca) npm ci --no-audit --no-fund
 COPY web/ ./
+COPY src/mizan/fonts/ /build/src/mizan/fonts/
 RUN npm run build
 
 FROM ubuntu:24.04 AS wheels

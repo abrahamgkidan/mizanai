@@ -13,8 +13,11 @@ LATE = amharic.DRAFTS["LATE"]
 class Approved:
     """Stands in for a connection: every draft is approved."""
 
+    def __init__(self):
+        self.rows = [Row(code=c, english=e, amharic=amharic.DRAFTS[c]) for c, e in amharic.ENGLISH.items()]
+
     def execute(self, _):
-        return [Row(code=c, english=e, amharic=amharic.DRAFTS[c]) for c, e in amharic.ENGLISH.items()]
+        return self.rows
 
 
 @pytest.mark.parametrize("code", amharic.TEMPLATES)
@@ -33,8 +36,9 @@ def test_a_sentence_of_another_version_stays_in_english():
 
 
 def test_changed_english_ends_an_approval(monkeypatch):
+    before = Approved()
     monkeypatch.setitem(amharic.ENGLISH, "LATE", "Instalments were paid {last3} late.")
-    assert "LATE" not in amharic.Wording(Approved()).rows
+    assert set(amharic.ENGLISH) - set(amharic.Wording(before).rows) == {"LATE"}
 
 
 @pytest.mark.parametrize(

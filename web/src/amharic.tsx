@@ -20,7 +20,7 @@ export function Amharic({ user }: { user: User }) {
           <label>Approved on<input type="date" value={on} onChange={(e) => setOn(e.target.value)} /></label>
         </div>
       </>}
-      <ul className="wordings">{data.items.map((t) => <Item key={t.code + t.amharic} t={t} lead={lead} by={by} on={on} saved={reload} />)}</ul>
+      <ul className="wordings">{data.items.map((t) => <Item key={`${t.code} ${t.amharic} ${t.approved_by} ${t.approved_on}`} t={t} lead={lead} by={by} on={on} saved={reload} />)}</ul>
     </Page>
   );
 }
@@ -34,7 +34,7 @@ function Item({ t, lead, by, on, saved }: { t: Template; lead: boolean; by: stri
   };
   const approve = () => {
     if (!by.trim() || !on) return setError("Enter who approved the wording, and when, at the top of the page.");
-    void send(`/templates/${t.code}`, { amharic: text, approved_by: by, approved_on: on });
+    void send(`/templates/${t.code}`, { amharic: text, approved_by: by, approved_on: on, english: t.english });
   };
   return (
     <li>
@@ -44,7 +44,7 @@ function Item({ t, lead, by, on, saved }: { t: Template; lead: boolean; by: stri
       {lead && <>
         <label>Wording<textarea lang="am" rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} /></label>
         <div>
-          <button className="main" onClick={approve} disabled={text.trim() === t.amharic}>Approve wording</button>{" "}
+          <button className="main" onClick={approve} disabled={text.trim() === t.amharic && [t.approved_by, ""].includes(by.trim()) && [t.approved_on, ""].includes(on)}>Approve wording</button>{" "}
           {t.amharic && <button className="plain" onClick={() => send(`/templates/${t.code}/withdraw`)}>Withdraw</button>}
         </div>
       </>}

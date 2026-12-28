@@ -79,7 +79,7 @@ Roles: `officer`, `risk_lead`, `auditor`, `admin`.
 | `GET /reports/monthly/export` | `format`, `month` | the file; risk lead and auditor. See Exports |
 | `POST /targets` | `{reviewed, acted, signed_by, signed_on}`: two shares above 0 and up to 1, who signed for the lender (up to 200 characters), and the date | the same; risk lead only; 422 for a date in the future; written to the audit log as `set_targets` |
 | `GET /templates` | | the wording of every reason; risk lead and auditor. See Amharic reasons |
-| `POST /templates/{code}` | `{amharic, approved_by, approved_on}` | the item of that code; risk lead only; 404 for an unknown code; 422 for wording that breaks a rule or a date in the future; written to the audit log as `approve_wording` |
+| `POST /templates/{code}` | `{amharic, approved_by, approved_on, english?}` | the item of that code; risk lead only; 404 for an unknown code; 422 for wording that breaks a rule or a date in the future; 409 if `english` is given and is not the template now in use; written to the audit log as `approve_wording` |
 | `POST /templates/{code}/withdraw` | | the item of that code; risk lead only; 404 for an unknown code; 409 if no wording is approved; written to the audit log as `withdraw_wording` |
 | `GET /reports/performance` | | `report.json` of the active model; 404 if there is none |
 | `GET /models` | | list of `{id, kind, status, created_at, approved_by, metrics, backtest}`; risk lead and auditor. `backtest` is null when the model has no report |
@@ -205,16 +205,17 @@ has entered who approved it: a fluent credit professional at the lender, who may
 - **Codes.** Those of the reasons (`TEMPLATES` in `mizan.reasons`), and three for the period: `PERIOD_ONE` (`{start}`),
   `PERIOD` (`{start}`, `{end}`) and `AS_OF` (`{day}`). Periods are dates of the Western calendar, written `2025-03-31`.
 - **Rules for a wording.** Up to 500 characters. It has at least one Ethiopic letter, the placeholders of the English
-  template, each exactly once, and no other braces. It has no digits, Western or Ethiopic: every number comes from a
-  placeholder. As in English, it names no cause and does not accuse or predict: words such as ምክንያት (cause), ማጭበርበር
-  (fraud) and በእርግጠኝነት (certainly) are refused. In Amharic a placeholder stands for the number alone, so the wording has
-  its own word for days.
-- **Approval.** The newest entry for a code counts; earlier ones are kept. It holds only for the English it was approved
-  with: if a later version changes that template, the approval lapses and `amharic` is null again. The draft can be
-  approved as it stands.
-- **On a loan.** Each reason in `GET /loans/{loan_id}` also has `amharic` and `period_amharic`, and each item of
-  `GET /worklist` has `main_reason_amharic`: null while the template has no approved wording. The numbers are exactly
-  those of the English sentence. Approving or withdrawing a wording applies at once, to loans already scored as well. The
+  template, each exactly once, and no other braces. Outside the placeholders it has no digits, Western or Ethiopic. Two
+  placeholders never touch, and a number has no sign, point or comma right before it. As in English, it names no cause
+  and does not accuse or predict: words such as ምክንያት (cause), ማጭበርበር (fraud) and በእርግጠኝነት (certainly) are refused. In
+  Amharic a placeholder stands for the number alone, so the wording has its own word for days.
+- **Approval.** `approved_by` has 1 to 200 characters. The newest entry for a code counts; earlier ones are kept. It
+  holds only for the English it was approved with: if a later version changes that template, the approval lapses and
+  `amharic` is null again. The draft can be approved as it stands. After a withdrawal the item looks as if nothing was
+  ever approved.
+- **On a loan.** Each reason in `GET /loans/{loan_id}` also has `amharic` and `period_amharic`, and each item of `GET
+  /worklist` has `main_reason_amharic`: null while the template has no approved wording. The numbers are exactly those
+  of the English sentence. Approving or withdrawing a wording applies at once, to loans already scored as well. The
   English is always there and nothing stored with a score changes.
 - **Export.** `GET /worklist/export` takes `reasons=am`: `Main reason` is then in Amharic where a wording is approved
   and in English elsewhere. `en` is the default. The audit detail has `reasons` when it is `am`.

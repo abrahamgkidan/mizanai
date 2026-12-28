@@ -100,6 +100,7 @@ and delete it when it is no longer needed.
 MizanAI has a draft in Amharic of each reason. **The drafts have not been checked by a fluent speaker**, and officers never see them.
 
 1. Ask a fluent credit professional to go through the page **Amharic**: is it correct, clear and polite, and does it say the same as the English?
+   It must not name a cause, accuse or predict. Ask also whether the bank has its own word for an instalment; the drafts say የብድር ክፍያ.
 2. Have them approve every wording in writing, corrections included. Keep that paper.
 3. The credit-risk lead enters who approved and when, corrects the wording where asked, and presses *Approve wording* for each one.
 

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from collections import ChainMap
+from functools import lru_cache
 from typing import Any
 
 import sqlalchemy as sa
@@ -17,20 +19,21 @@ from mizan.ingest import BadInput
 from mizan.jobs import Conflict
 from mizan.reasons import PERIODS, TEMPLATES
 
-ENGLISH = {**TEMPLATES, **PERIODS}
+ENGLISH = ChainMap(PERIODS, TEMPLATES)  # reasons first when listed
 
 # Drafts, not checked by a fluent speaker. They are shown to the risk lead and the auditor only.
 DRAFTS: dict[str, str] = {
-    "LATE_RISING": "የመጨረሻዎቹ ሦስት የብድር ክፍያዎች በአማካይ {last3} ቀን ዘግይተው ተከፍለዋል፤ ከዚያ በፊት አማካዩ {prev3} ቀን ነበር።",
-    "LATE_RISING_OPEN": "እስካሁን ያልተከፈለውን ጨምሮ፣ የመጨረሻዎቹ ሦስት የብድር ክፍያዎች እስካሁን በአማካይ {last3} ቀን ዘግይተዋል፤ "
+    "LATE_RISING": "የመክፈያ ጊዜያቸው የደረሱት የመጨረሻዎቹ ሦስት የብድር ክፍያዎች በአማካይ {last3} ቀን ዘግይተው ተከፍለዋል፤ "
     "ከዚያ በፊት አማካዩ {prev3} ቀን ነበር።",
-    "LATE": "የመጨረሻዎቹ ሦስት የብድር ክፍያዎች በአማካይ {last3} ቀን ዘግይተው ተከፍለዋል።",
-    "LATE_OPEN": "እስካሁን ያልተከፈለውን ጨምሮ፣ የመጨረሻዎቹ ሦስት የብድር ክፍያዎች እስካሁን በአማካይ {last3} ቀን ዘግይተዋል።",
-    "SPLIT": "ከመጨረሻዎቹ ስድስት የብድር ክፍያዎች ውስጥ {splits} በከፊል ወይም ከአንድ ጊዜ በላይ ተከፋፍለው ተከፍለዋል።",
-    "SPLIT_SHORT": "እስካሁን የመክፈያ ጊዜያቸው ከደረሱት የብድር ክፍያዎች ውስጥ {splits} በከፊል ወይም ከአንድ ጊዜ በላይ ተከፋፍለው ተከፍለዋል።",
-    "OVERDUE": "ሙሉ በሙሉ ካልተከፈሉት የብድር ክፍያዎች መካከል የመጀመሪያው የመክፈያ ቀኑ ካለፈ {dpd} ቀን ሆኖታል።",
-    "LONGEST": "ከመጨረሻዎቹ ስድስት የብድር ክፍያዎች ረጅሙ መዘግየት {longest} ቀን ነበር።",
-    "LONGEST_OPEN": "ከመጨረሻዎቹ ስድስት የብድር ክፍያዎች ረጅሙ መዘግየት እስካሁን {longest} ቀን ነው።",
+    "LATE_RISING_OPEN": "እስካሁን ያልተከፈለውን ጨምሮ፣ የመክፈያ ጊዜያቸው የደረሱት የመጨረሻዎቹ ሦስት የብድር ክፍያዎች እስካሁን በአማካይ {last3} ቀን ዘግይተዋል፤ "
+    "ከዚያ በፊት አማካዩ {prev3} ቀን ነበር።",
+    "LATE": "የመክፈያ ጊዜያቸው የደረሱት የመጨረሻዎቹ ሦስት የብድር ክፍያዎች በአማካይ {last3} ቀን ዘግይተው ተከፍለዋል።",
+    "LATE_OPEN": "እስካሁን ያልተከፈለውን ጨምሮ፣ የመክፈያ ጊዜያቸው የደረሱት የመጨረሻዎቹ ሦስት የብድር ክፍያዎች እስካሁን በአማካይ {last3} ቀን ዘግይተዋል።",
+    "SPLIT": "የመክፈያ ጊዜያቸው ከደረሱት ከመጨረሻዎቹ ስድስት የብድር ክፍያዎች ውስጥ በከፊል ወይም ከአንድ ጊዜ በላይ ተከፋፍለው የተከፈሉት ብዛት {splits} ነው።",
+    "SPLIT_SHORT": "እስካሁን የመክፈያ ጊዜያቸው ከደረሱት የብድር ክፍያዎች ውስጥ በከፊል ወይም ከአንድ ጊዜ በላይ ተከፋፍለው የተከፈሉት ብዛት {splits} ነው።",
+    "OVERDUE": "ሙሉ በሙሉ ካልተከፈሉት የብድር ክፍያዎች መካከል ቀድሞ መከፈል የነበረበት የመክፈያ ቀኑ ካለፈ {dpd} ቀን ሆኖታል።",
+    "LONGEST": "የመክፈያ ጊዜያቸው ከደረሱት ከመጨረሻዎቹ ስድስት የብድር ክፍያዎች ረጅሙ መዘግየት {longest} ቀን ነበር።",
+    "LONGEST_OPEN": "የመክፈያ ጊዜያቸው ከደረሱት ከመጨረሻዎቹ ስድስት የብድር ክፍያዎች ረጅሙ መዘግየት እስካሁን {longest} ቀን ነው።",
     "LONGEST_SHORT": "እስካሁን የመክፈያ ጊዜያቸው ከደረሱት የብድር ክፍያዎች ረጅሙ መዘግየት {longest} ቀን ነበር።",
     "LONGEST_SHORT_OPEN": "እስካሁን የመክፈያ ጊዜያቸው ከደረሱት የብድር ክፍያዎች ረጅሙ መዘግየት {longest} ቀን ነው፤ አሁንም አልተከፈለም።",
     "PERIOD_ONE": "የመክፈያ ቀኑ {start} (እ.ኤ.አ.) የሆነ የብድር ክፍያ",
@@ -38,9 +41,13 @@ DRAFTS: dict[str, str] = {
     "AS_OF": "እስከ {day} (እ.ኤ.አ.) ባለው መረጃ መሠረት",
 }
 
-# Cause, fraud, deliberately (three forms), certain, refused, will not pay (EXP-04).
-BANNED: tuple[str, ...] = ("ምክንያት", "ማጭበርበር", "አጭበር", "ያጭበረብ", "ሆን ብሎ", "ሆነ ብሎ", "ሆን ተብሎ", "በእርግጥ", "እርግጠኛ",
-                           "በእርግጠኝነት", "እምቢ", "አይከፍልም")  # fmt: skip
+# Words for a cause, an accusation or a prediction (EXP-04). A second line of defence: the person who approves decides.
+BANNED: tuple[str, ...] = (
+    "ምክንያት", "ምክኒያት", "ሳቢያ", "የተነሳ",  # because of
+    "ማጭበርበር", "አጭበር", "ያጭበረብ", "አታላይ", "ቸልተ", "ፈቃደኛ አይደ", "እምቢ",  # fraud, deceiver, negligent, unwilling, refuses
+    "ሆን ብሎ", "ሆነ ብሎ", "ሆን ብለ", "ሆን ተብሎ",  # deliberately
+    "በእርግጥ", "እርግጠኛ", "በእርግጠኝነት", "አይከፍልም", "አይከፍሉም",  # certainly, will not pay
+)  # fmt: skip
 
 _SLOT = re.compile(r"\{(\w+)\}")
 _DATE = r"\d{4}-\d\d-\d\d"
@@ -49,14 +56,12 @@ _EXAMPLE = {"last3": "18", "prev3": "5", "splits": "3", "dpd": "12", "longest": 
             "start": "2025-01-31", "end": "2025-03-31", "day": "2025-03-31"}  # fmt: skip
 
 
+@lru_cache
 def _pattern(english: str) -> re.Pattern[str]:
     """Reads the numbers back from a sentence. The unit, "days", belongs to the template."""
     parts = _SLOT.split(english)
     odd = [f"(?P<{p}>{_FILL[p]})" if p in _FILL else f"(?P<{p}>-?\\d+) days?" for p in parts[1::2]]
     return re.compile("".join(re.escape(a) + b for a, b in zip(parts[::2], [*odd, ""], strict=True)))
-
-
-_PATTERNS = {code: _pattern(t) for code, t in ENGLISH.items()}
 
 
 def _filled(wording: str, values: dict[str, str]) -> str:
@@ -72,12 +77,14 @@ def check(code: str, wording: str) -> None:
     plain = _SLOT.sub("", wording)
     if any(x.isnumeric() for x in plain):
         raise BadInput("the wording has a digit of its own; numbers come only from the placeholders")
+    if "}{" in wording or re.search(r"[-+\u2010-\u2015\u2212.,]\s*\{(?!start|end|day)", wording):
+        raise BadInput("a sign or another placeholder right before a number would change it")
     if not re.search(r"[\u1200-\u135a]", plain):
         raise BadInput("the wording is not in Amharic")
     if not wording.isprintable():
         raise BadInput("the wording has a line break or an invisible character")
     for word in BANNED:
-        if word in re.sub(r"\s+", " ", plain):
+        if word in re.sub(r"[\s\u1361]+", " ", plain):
             raise BadInput(f"the wording names a cause, accuses or predicts: {word}")
 
 
@@ -99,7 +106,7 @@ class Wording:
     def reason(self, code: str | None, sentence: str | None) -> str | None:
         x, found = self.rows.get(code or ""), None
         if x is not None and sentence is not None:
-            found = _PATTERNS[x.code].fullmatch(sentence)
+            found = _pattern(x.english).fullmatch(sentence)
         return _filled(x.amharic, found.groupdict()) if x is not None and found else None
 
     def period(self, text: str) -> str | None:
@@ -135,11 +142,21 @@ def _write(c: sa.Connection, code: str, username: str, amharic: str | None, by: 
     c.execute(sa.text(q), {"c": code, "e": ENGLISH[code], "a": amharic, "b": by, "o": on, "u": username})
 
 
-def approve(c: sa.Connection, username: str, code: str, wording: str, by: str, on: dt.date) -> dict[str, Any]:
+def _lock(c: sa.Connection) -> None:
+    """One change at a time, so the audit log tells them in the order in which they count."""
+    c.execute(sa.text("LOCK TABLE reason_wording IN SHARE ROW EXCLUSIVE MODE"))
+
+
+def approve(
+    c: sa.Connection, username: str, code: str, wording: str, by: str, on: dt.date, english: str | None = None
+) -> dict[str, Any]:
     _known(code)
+    if english not in (None, ENGLISH[code]):
+        raise Conflict("the English of this reason has changed; load the page again and compare")
     check(code, wording)
     if on > dt.datetime.now(HERE).date():
         raise BadInput("the date of approval is in the future")
+    _lock(c)
     _write(c, code, username, wording, by, on)
     db.audit(c, username, "approve_wording", code, amharic=wording, approved_by=by, approved_on=on.isoformat())
     return Wording(c).item(code)
@@ -147,6 +164,7 @@ def approve(c: sa.Connection, username: str, code: str, wording: str, by: str, o
 
 def withdraw(c: sa.Connection, username: str, code: str) -> dict[str, Any]:
     _known(code)
+    _lock(c)
     if code not in Wording(c).rows:
         raise Conflict("no wording is approved for this reason")
     _write(c, code, username, None, None, None)

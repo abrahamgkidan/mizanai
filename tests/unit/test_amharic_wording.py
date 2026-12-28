@@ -53,8 +53,18 @@ def test_changed_english_ends_an_approval(monkeypatch):
         "{last3} days late",
         LATE + "\u202e",
         LATE + " ሆን  ብሎ",
+        LATE + " ሆን፡ብሎ",
+        LATE.replace("{last3}", "-{last3}"),
+        LATE.replace("{last3}", "0.{last3}"),
+        LATE.replace("{last3}", "\u2212 {last3}"),
     ],
 )
 def test_refused_wordings(wording):
     with pytest.raises(BadInput):
         amharic.check("LATE", wording)
+
+
+def test_placeholders_may_not_touch_but_dates_may_follow_a_dash():
+    with pytest.raises(BadInput):
+        amharic.check("LATE_RISING", "ቀን {last3}{prev3}")
+    amharic.check("PERIOD", "ከ{start}-{end} (እ.ኤ.አ.)")

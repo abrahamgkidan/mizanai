@@ -29,11 +29,11 @@ DRAFTS: dict[str, str] = {
     "ከዚያ በፊት አማካዩ {prev3} ቀን ነበር።",
     "LATE": "የመክፈያ ጊዜያቸው የደረሱት የመጨረሻዎቹ ሦስት የብድር ክፍያዎች በአማካይ {last3} ቀን ዘግይተው ተከፍለዋል።",
     "LATE_OPEN": "እስካሁን ያልተከፈለውን ጨምሮ፣ የመክፈያ ጊዜያቸው የደረሱት የመጨረሻዎቹ ሦስት የብድር ክፍያዎች እስካሁን በአማካይ {last3} ቀን ዘግይተዋል።",
-    "SPLIT": "የመክፈያ ጊዜያቸው ከደረሱት ከመጨረሻዎቹ ስድስት የብድር ክፍያዎች ውስጥ በከፊል ወይም ከአንድ ጊዜ በላይ ተከፋፍለው የተከፈሉት ብዛት {splits} ነው።",
+    "SPLIT": "የመክፈያ ጊዜያቸው ከደረሱት የመጨረሻዎቹ ስድስት የብድር ክፍያዎች ውስጥ በከፊል ወይም ከአንድ ጊዜ በላይ ተከፋፍለው የተከፈሉት ብዛት {splits} ነው።",
     "SPLIT_SHORT": "እስካሁን የመክፈያ ጊዜያቸው ከደረሱት የብድር ክፍያዎች ውስጥ በከፊል ወይም ከአንድ ጊዜ በላይ ተከፋፍለው የተከፈሉት ብዛት {splits} ነው።",
-    "OVERDUE": "ሙሉ በሙሉ ካልተከፈሉት የብድር ክፍያዎች መካከል ቀድሞ መከፈል የነበረበት የመክፈያ ቀኑ ካለፈ {dpd} ቀን ሆኖታል።",
-    "LONGEST": "የመክፈያ ጊዜያቸው ከደረሱት ከመጨረሻዎቹ ስድስት የብድር ክፍያዎች ረጅሙ መዘግየት {longest} ቀን ነበር።",
-    "LONGEST_OPEN": "የመክፈያ ጊዜያቸው ከደረሱት ከመጨረሻዎቹ ስድስት የብድር ክፍያዎች ረጅሙ መዘግየት እስካሁን {longest} ቀን ነው።",
+    "OVERDUE": "ሙሉ በሙሉ ካልተከፈሉት የብድር ክፍያዎች መካከል ከሁሉም ቀድሞ መከፈል የነበረበት ክፍያ የመክፈያ ቀኑ ካለፈ {dpd} ቀን ሆኖታል።",
+    "LONGEST": "የመክፈያ ጊዜያቸው ከደረሱት የመጨረሻዎቹ ስድስት የብድር ክፍያዎች ረጅሙ መዘግየት {longest} ቀን ነበር።",
+    "LONGEST_OPEN": "የመክፈያ ጊዜያቸው ከደረሱት የመጨረሻዎቹ ስድስት የብድር ክፍያዎች ረጅሙ መዘግየት እስካሁን {longest} ቀን ነው።",
     "LONGEST_SHORT": "እስካሁን የመክፈያ ጊዜያቸው ከደረሱት የብድር ክፍያዎች ረጅሙ መዘግየት {longest} ቀን ነበር።",
     "LONGEST_SHORT_OPEN": "እስካሁን የመክፈያ ጊዜያቸው ከደረሱት የብድር ክፍያዎች ረጅሙ መዘግየት {longest} ቀን ነው፤ አሁንም አልተከፈለም።",
     "PERIOD_ONE": "የመክፈያ ቀኑ {start} (እ.ኤ.አ.) የሆነ የብድር ክፍያ",
@@ -43,8 +43,8 @@ DRAFTS: dict[str, str] = {
 
 # Words for a cause, an accusation or a prediction (EXP-04). A second line of defence: the person who approves decides.
 BANNED: tuple[str, ...] = (
-    "ምክንያት", "ምክኒያት", "ሳቢያ", "የተነሳ",  # because of
-    "ማጭበርበር", "አጭበር", "ያጭበረብ", "አታላይ", "ቸልተ", "ፈቃደኛ አይደ", "እምቢ",  # fraud, deceiver, negligent, unwilling, refuses
+    "ምክንያት", "ምክኒያት", "ሳቢያ", "የተነሳ", "የተነሣ",  # because of
+    "ማጭበርበር", "አጭበር", "ያጭበረብ", "አታላይ", "ቸልተ", "ፈቃደኛ", "እምቢ",  # fraud, deceiver, negligent, unwilling, refuses
     "ሆን ብሎ", "ሆነ ብሎ", "ሆን ብለ", "ሆን ተብሎ",  # deliberately
     "በእርግጥ", "እርግጠኛ", "በእርግጠኝነት", "አይከፍልም", "አይከፍሉም",  # certainly, will not pay
 )  # fmt: skip
@@ -77,7 +77,7 @@ def check(code: str, wording: str) -> None:
     plain = _SLOT.sub("", wording)
     if any(x.isnumeric() for x in plain):
         raise BadInput("the wording has a digit of its own; numbers come only from the placeholders")
-    if "}{" in wording or re.search(r"[-+\u2010-\u2015\u2212.,]\s*\{(?!start|end|day)", wording):
+    if "}{" in wording or re.search(r"(?:[.,]|[-+\u2010-\u2015\u2212]\s*)\{(?!start|end|day)", wording):
         raise BadInput("a sign or another placeholder right before a number would change it")
     if not re.search(r"[\u1200-\u135a]", plain):
         raise BadInput("the wording is not in Amharic")

@@ -79,6 +79,7 @@ class NewUser(BaseModel):
 
 
 def _printable(text: str) -> str:
+    text = " ".join(text.split())  # a name copied from Word can hold other kinds of spaces
     if not text.isprintable():
         raise ValueError("invisible characters")
     return text

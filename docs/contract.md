@@ -206,9 +206,10 @@ has entered who approved it: a fluent credit professional at the lender, who may
   `PERIOD` (`{start}`, `{end}`) and `AS_OF` (`{day}`). Periods are dates of the Western calendar, written `2025-03-31`.
 - **Rules for a wording.** Up to 500 characters. It has at least one Ethiopic letter, the placeholders of the English
   template, each exactly once, and no other braces. Outside the placeholders it has no digits, Western or Ethiopic. Two
-  placeholders never touch, and a number has no sign, point or comma right before it. As in English, it names no cause
-  and does not accuse or predict: words such as ምክንያት (cause), ማጭበርበር (fraud) and በእርግጠኝነት (certainly) are refused. In
-  Amharic a placeholder stands for the number alone, so the wording has its own word for days.
+  placeholders never touch, and a number has no sign (even with a space between), point or comma right before it. As in
+  English, it names no cause and does not accuse or predict: words such as ምክንያት (cause), ማጭበርበር (fraud) and በእርግጠኝነት
+  (certainly) are refused. In Amharic a placeholder stands for the number alone, so the wording has its own word for
+  days.
 - **Approval.** `approved_by` has 1 to 200 characters. The newest entry for a code counts; earlier ones are kept. It
   holds only for the English it was approved with: if a later version changes that template, the approval lapses and
   `amharic` is null again. The draft can be approved as it stands. After a withdrawal the item looks as if nothing was

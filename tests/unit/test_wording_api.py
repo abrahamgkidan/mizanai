@@ -26,6 +26,11 @@ def test_english_that_changed_since_the_page_was_loaded(lead):
     assert lead.post("/api/templates/LATE", json=now, headers=GO).status_code == 200
 
 
+def test_a_name_copied_from_word(lead):
+    r = lead.post("/api/templates/LATE", json={**BODY, "approved_by": "Abebe\u00a0Kebede"}, headers=GO)
+    assert r.json()["approved_by"] == "Abebe Kebede"
+
+
 @pytest.mark.parametrize(
     ("path", "body"),
     [

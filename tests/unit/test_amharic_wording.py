@@ -37,7 +37,7 @@ def test_a_sentence_of_another_version_stays_in_english():
 
 def test_changed_english_ends_an_approval(monkeypatch):
     before = Approved()
-    monkeypatch.setitem(amharic.ENGLISH, "LATE", "Instalments were paid {last3} late.")
+    monkeypatch.setitem(amharic.TEMPLATES, "LATE", "Instalments were paid {last3} late.")
     assert set(amharic.ENGLISH) - set(amharic.Wording(before).rows) == {"LATE"}
 
 
@@ -67,4 +67,5 @@ def test_refused_wordings(wording):
 def test_placeholders_may_not_touch_but_dates_may_follow_a_dash():
     with pytest.raises(BadInput):
         amharic.check("LATE_RISING", "ቀን {last3}{prev3}")
+    amharic.check("LATE", "በአማካይ, {last3} ቀን")
     amharic.check("PERIOD", "ከ{start}-{end} (እ.ኤ.አ.)")

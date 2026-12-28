@@ -6,15 +6,14 @@ import datetime as dt
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 
 from mizan import db, review
+from mizan.dates import HERE
 from mizan.evaluate import QUIET_DAYS
 from mizan.ingest import BadInput
 
-HERE = ZoneInfo("Africa/Addis_Ababa")
 REVIEW_DAYS, ACT_DAYS = 7, 14
 ACTIONS = ("contact_borrower", "prepare_restructuring")
 UNSIGNED = {"reviewed": 0.7, "acted": 0.25}  # EVALS section 6: below these, stop and investigate

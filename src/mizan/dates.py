@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import datetime as dt
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
 
 NEVER = 10**7  # later than any real date
+HERE = ZoneInfo("Africa/Addis_Ababa")
 EPOCH = dt.date(1970, 1, 1)
 
 

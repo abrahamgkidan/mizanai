@@ -18,7 +18,8 @@ export function MonthlyReport({ user }: { user: User }) {
   const goal = (label: string, g: Goal) => (
     <div><h2>{label}</h2>
       <p className={g.share === null ? "big quiet" : "big"}>{known(g.share)} {g.status !== "not_known" && <Tag kind={g.status === "met" ? "good" : "flag"}>{g.status === "met" ? "Met" : "Below"}</Tag>}</p>
-      <small>{g.done} of {g.of}, {g.waiting} waiting</small><small>Target {pct(g.target)}{r.targets.signed_by ? "" : ", not signed"}</small></div>
+      <div className="meter" role="img" aria-label={`Target ${pct(g.target)}`}><i style={{ width: `${(g.share ?? 0) * 100}%` }} /><b style={{ left: `${g.target * 100}%` }} /></div>
+      <small>{g.done} of {g.of}, {g.waiting} still waiting</small><small>Target {pct(g.target)}{r.targets.signed_by ? "" : ", not signed"}</small></div>
   );
   return (
     <Page title="Monthly report" sub={`${r.flags} new ${r.flags === 1 ? "flag" : "flags"}`}

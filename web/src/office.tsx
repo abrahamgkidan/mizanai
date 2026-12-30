@@ -17,31 +17,41 @@ export function NoReport({ error, reload }: { error?: ApiError; reload: () => vo
 }
 
 export function ReportPage({ title, report: r, children }: { title: ReactNode; report: Report; children?: ReactNode }) {
-  const [range, setRange] = useState(false);
   const sides: Side[] = [r.model, r.rules_same_alerts, r.rules];
   const share = (k: string) => sides.map((s, i) => {
     const ci = s.ci95[k];
-    return <td key={i} className="n"><b>{pct(s.metrics[k])}</b><small>{s.counts[k].numerator} of {s.counts[k].denominator}</small>{range && ci?.[0] != null && <small>{pct(ci[0])} to {pct(ci[1])}</small>}</td>;
+    return <td key={i} className="n">{pct(s.metrics[k])}<small>{s.counts[k].numerator} of {s.counts[k].denominator}</small>{ci?.[0] != null && <small>{pct(ci[0])} to {pct(ci[1])}</small>}</td>;
   });
-  const days = (k: string) => sides.map((s, i) => <td key={i} className="n"><b>{s.counts[k].numerator ? `${Math.round(s.metrics[k]!)} days` : "None caught"}</b><small>{s.counts[k].numerator} loans</small></td>);
-  const plain = (f: (s: Side) => number) => sides.map((s, i) => <td key={i} className="n"><b>{f(s)}</b></td>);
+  const days = (k: string) => sides.map((s, i) => <td key={i} className="n">{s.counts[k].numerator ? `${Math.round(s.metrics[k]!)} days` : "None caught"}<small>{s.counts[k].numerator} loans</small></td>);
+  const plain = (f: (s: Side) => number) => sides.map((s, i) => <td key={i} className="n">{f(s)}</td>);
+  const part = (k: string) => (s: Side) => ({ v: s.metrics[k], said: pct(s.metrics[k]), of: `${s.counts[k].numerator} of ${s.counts[k].denominator}` });
+  const early = (s: Side) => { const c = s.counts.median_days_before_miss, v = s.metrics.median_days_before_miss; return { v: c.numerator ? v : null, said: c.numerator ? `${Math.round(v!)} days` : "None", of: `${c.numerator} loans` }; };
+  const missed = (s: Side) => ({ v: s.missed_problem_loans, said: String(s.missed_problem_loans), of: `of ${s.counts.recall_before_miss.denominator}` });
   return (
-    <Page title={title} sub={<><span>Scores {date(r.period.from)} to {date(r.period.to)}</span><span>Outcomes to {date(r.period.outcomes_to)}</span></>}>
+    <Page title={title} name={title === "Back-test results" ? "Back-test" : "Model report"} sub={<><span>Scores {date(r.period.from)} to {date(r.period.to)}</span><span>Outcomes to {date(r.period.outcomes_to)}</span></>}>
       <p className="quiet lead">{r.notes.join(" ")}</p>
-      <div className="scroll"><table className="compare">
-        <thead><tr><th>Measure</th><th className="n">MizanAI</th><th className="n">Simple rules,<br />same number of flags</th><th className="n">Simple rules,<br />standard setting</th></tr></thead>
-        <tbody>
-          <tr><td>Median days before the first missed payment</td>{days("median_days_before_miss")}</tr>
-          <tr><td>Median days ahead of the watch list</td>{days("median_days_before_watchlist")}</tr>
-          <tr><td>Correct flags</td>{share("precision")}</tr>
-          <tr><td>Unneeded flags</td>{plain((s) => s.unneeded_flags)}</tr>
-          <tr><td>Problem loans flagged before the miss</td>{share("recall_before_miss")}</tr>
-          <tr><td>Flagged at least 30 days before</td>{share("recall_30d_before_miss")}</tr>
-          <tr><td>Problem loans missed</td>{plain((s) => s.missed_problem_loans)}</tr>
-        </tbody>
-      </table></div>
-      <button className="plain" onClick={() => setRange(!range)}>{range ? "Hide" : "Show"} 95% intervals</button>
+      <div className="versus">
+        <Versus title="Warning before the first missed payment" note="Median, for the loans caught" sides={sides} of={early} />
+        <Versus title="Flags that were right" sides={sides} of={part("precision")} top={1} />
+        <Versus title="Problem loans flagged in time" sides={sides} of={part("recall_before_miss")} top={1} />
+        <Versus title="Problem loans missed" note="Fewer is better" sides={sides} of={missed} top={r.model.counts.recall_before_miss.denominator} />
+      </div>
       <div className="folds">
+        <Fold title="All measures">
+          <div className="scroll"><table className="compare">
+            <thead><tr><th>Measure</th>{SIDES.map((s) => <th key={s} className="n">{s}</th>)}</tr></thead>
+            <tbody>
+              <tr><td>Median days before the first missed payment</td>{days("median_days_before_miss")}</tr>
+              <tr><td>Median days ahead of the watch list</td>{days("median_days_before_watchlist")}</tr>
+              <tr><td>Correct flags</td>{share("precision")}</tr>
+              <tr><td>Unneeded flags</td>{plain((s) => s.unneeded_flags)}</tr>
+              <tr><td>Problem loans flagged before the miss</td>{share("recall_before_miss")}</tr>
+              <tr><td>Flagged at least 30 days before</td>{share("recall_30d_before_miss")}</tr>
+              <tr><td>Problem loans missed</td>{plain((s) => s.missed_problem_loans)}</tr>
+            </tbody>
+          </table></div>
+          <p className="quiet">Ranges are 95% intervals.</p>
+        </Fold>
         {Object.entries(r.segments).map(([name, groups]) => (
           <Fold key={name} title={`By ${name}`}><div className="scroll"><table>
             <thead><tr><th>Group</th><th className="n">Correct flags</th><th className="n">Caught before the miss</th><th className="n">Median days</th></tr></thead>
@@ -56,6 +66,19 @@ export function ReportPage({ title, report: r, children }: { title: ReactNode; r
       </div>
       {children}
     </Page>
+  );
+}
+
+const SIDES = ["MizanAI", "Simple rules, same number of flags", "Simple rules, standard setting"];
+
+/** One measure, with MizanAI beside the simple rules (RPT-02). */
+function Versus({ title, note, sides, of, top }: { title: string; note?: string; sides: Side[]; of: (s: Side) => { v: number | null; said: string; of: string }; top?: number }) {
+  const rows = sides.map(of), most = top ?? Math.max(1, ...rows.map((r) => r.v ?? 0));
+  return (
+    <section><h2>{title}</h2><p className="big">{rows[0].said}</p>
+      <ul>{rows.map((r, i) => <li key={i}><span>{SIDES[i]}</span><span className="n">{r.said} <small>{r.of}</small></span><i style={{ width: `${((r.v ?? 0) / most) * 100}%` }} /></li>)}</ul>
+      {note && <small>{note}</small>}
+    </section>
   );
 }
 

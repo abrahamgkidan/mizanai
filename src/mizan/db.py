@@ -130,11 +130,11 @@ def _select(name: str) -> str:
     return f"SELECT {', '.join(cols)} FROM {TABLE_OF[name]} WHERE batch_id = :b"  # noqa: S608  # nosec B608
 
 
-def load_tables(c: sa.Connection, batch_id: int, loan_id: str | None = None) -> dict[str, pd.DataFrame]:
+def load_tables(c: sa.Connection, batch_id: int, loans: list[str] | None = None) -> dict[str, pd.DataFrame]:
     out = {}
     for name, cols in CONTRACT.items():
-        q = _select(name) + (" AND loan_id = :l" if loan_id is not None else "")
-        rows = c.execute(sa.text(q), {"b": batch_id, "l": loan_id} if loan_id is not None else {"b": batch_id}).all()
+        q = _select(name) + (" AND loan_id = ANY(:l)" if loans is not None else "")
+        rows = c.execute(sa.text(q), {"b": batch_id, "l": loans} if loans is not None else {"b": batch_id}).all()
         t = pd.DataFrame(rows, columns=cols)
         for col in DATES & set(cols):
             t[col] = t[col].astype(np.int64)

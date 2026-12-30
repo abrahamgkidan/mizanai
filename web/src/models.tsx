@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { date, post, words, type Model, type Monitoring, type Report, type User } from "./api";
 import { NoReport, ReportPage, pct } from "./office";
-import { Link, Page, Tag, Waiting, useLoad } from "./ui";
+import { Fold, Link, Page, Tag, Waiting, useLoad } from "./ui";
 
 export function Models({ user }: { user: User }) {
   const { data, error, reload } = useLoad<Model[]>("/models");
@@ -47,12 +47,11 @@ export function ModelReport({ id, user }: { id: number; user: User }) {
   };
   if (!report) return <NoReport error={error} reload={reload} />;
   return (
-    <ReportPage title={`Back-test of model ${id}`} report={report}>
+    <ReportPage title={<><Link to="/models" className="back">Models</Link>Model {id}</>} report={report}>
       {said.good && <p className="good" role="status">{said.good}</p>}{said.bad && <p className="bad" role="alert">{said.bad}</p>}
       {model?.status === "candidate" && user.role === "risk_lead" && (
-        <section className="panel"><h2>Make this model live?</h2><p>It replaces the current model from the next scoring run. Your name goes in the audit log.</p><button className="main" onClick={approve}>Approve model</button></section>
+        <section className="panel"><h2>Make this model live?</h2><p className="quiet">The next scoring run uses it. Your name goes in the audit log.</p><button className="main" onClick={approve}>Approve model</button></section>
       )}
-      <p><Link to="/models">All models</Link></p>
     </ReportPage>
   );
 }
@@ -64,7 +63,7 @@ const NAMES: Record<string, string> = {
   sector: "Sector", product: "Product", frequency_months: "Payment frequency",
 };
 const named = (text: string) => { const [first, ...rest] = text.split(" "); return NAMES[first] ? `${NAMES[first]} ${rest.join(" ")}` : text; };
-const State = ({ is }: { is: string }) => <Tag kind={is === "alert" ? "flag" : is === "ok" ? "good" : "calm"}>{is === "ok" ? "No alert" : words(is)}</Tag>;
+const State = ({ is }: { is: string }) => <Tag kind={is === "alert" ? "flag" : is === "ok" ? "good" : "calm"}>{is === "ok" ? "OK" : words(is)}</Tag>;
 
 export function Monitor() {
   const { data: m, error, reload } = useLoad<Monitoring>("/monitoring");
@@ -72,30 +71,31 @@ export function Monitor() {
   if (!m.as_of) return <Page title="Monitoring"><div className="empty"><h2>Nothing scored yet</h2><p>The checks run with every weekly list.</p></div></Page>;
   const { inputs, scores, freshness: f, accuracy: a } = m;
   return (
-    <Page title="Monitoring" aside={<p className="quiet">List of {date(m.as_of)}, model {m.model_id}</p>}>
-      {m.alerts.length ? <div className="notice bad" role="alert"><h2>{m.alerts.length === 1 ? "1 alert" : `${m.alerts.length} alerts`}</h2><ul>{m.alerts.map((x) => <li key={x.message}>{named(x.message)}</li>)}</ul></div>
-        : <p className="good" role="status">No alerts.</p>}
-      <div className="scroll"><table>
-        <thead><tr><th>Check</th><th>Result</th><th>Details</th></tr></thead>
-        <tbody>
-          <tr><td>Are the loans like those the model learned from?</td><td><State is={inputs.status} /></td><td>{inputs.note ?? `${inputs.items!.filter((i) => i.status === "ok").length} of ${inputs.items!.length} inputs are within the limit`}</td></tr>
-          <tr><td>Are the scores spread as before?</td><td><State is={scores.status} /></td><td>{scores.note ?? `Shift ${scores.shift!.toFixed(2)}, limit ${scores.limit}. ${scores.flagged} loans flagged, about ${Math.round(scores.expected_flagged!)} expected`}</td></tr>
-          <tr><td>Is the data up to date?</td><td><State is={f.status} /></td><td>{f.last_record && `Newest payment record ${date(f.last_record)}. `}The list is {f.list_age_days} days old.{f.note && ` ${f.note}`}</td></tr>
-          <tr><td>Were past flags right?</td><td><State is={a.status} /></td><td>{a.note ?? <>{a.correct_flags} of {a.flags} flags were right; the model's report says {pct(a.expected_precision)}. {a.caught} of {a.problem_loans} problem loans were flagged before the miss; the report says {pct(a.expected_recall)}.<small>Lists of {date(a.from!)} to {date(a.to!)}</small></>}</td></tr>
-          <tr><td>Is the list from the model in use?</td><td><State is={m.model.status} /></td><td>List: model {m.model_id}. In use: model {m.model.active_id}.</td></tr>
-        </tbody></table></div>
-      {!!inputs.items?.length && <section><h2>Inputs</h2><p>Shift compares this list with the model's validation period. Below 0.1 is little change; {inputs.limit} or more raises an alert.</p>
-        <div className="scroll"><table><thead><tr><th>Input</th><th className="n">Shift</th><th>Result</th></tr></thead>
-          <tbody>{inputs.items.map((i) => <tr key={i.name}><td>{NAMES[i.name] ?? words(i.name)}</td><td className="n">{i.shift.toFixed(2)}</td><td><State is={i.status} /></td></tr>)}</tbody></table></div></section>}
-      <section><h2>Earlier lists</h2><div className="scroll"><table><thead><tr><th>List</th><th className="n">Alerts when made</th><th className="n">Score shift</th></tr></thead>
-        <tbody>{m.history.map((h) => <tr key={h.as_of}><td>{date(h.as_of)}</td><td className="n">{h.alerts ?? "Not checked"}</td><td className="n">{h.score_shift?.toFixed(2) ?? "Not measured"}</td></tr>)}</tbody></table></div></section>
+    <Page title="Monitoring" sub={<><p>List of {date(m.as_of)}</p><p>Model {m.model_id}</p></>}>
+      {m.alerts.length ? <div className="notice" role="alert">{m.alerts.map((x) => <p key={x.message}>{named(x.message)}</p>)}</div>
+        : <p className="good said" role="status">No alerts</p>}
+      <ul className="checks">
+        <Row is={inputs.status} ask="Are the loans like those the model learned from?">{inputs.note ?? `${inputs.items!.filter((i) => i.status === "ok").length} of ${inputs.items!.length} inputs are within the limit`}</Row>
+        <Row is={scores.status} ask="Are the scores spread as before?">{scores.note ?? `Shift ${scores.shift!.toFixed(2)}, limit ${scores.limit}. ${scores.flagged} loans flagged, about ${Math.round(scores.expected_flagged!)} expected`}</Row>
+        <Row is={f.status} ask="Is the data up to date?">{f.last_record && `Newest payment record ${date(f.last_record)}. `}The list is {f.list_age_days} days old.{f.note && ` ${f.note}`}</Row>
+        <Row is={a.status} ask="Were past flags right?">{a.note ?? <>{a.correct_flags} of {a.flags} flags were right; the model's report says {pct(a.expected_precision)}. {a.caught} of {a.problem_loans} problem loans were flagged before the miss; the report says {pct(a.expected_recall)}. Lists of {date(a.from!)} to {date(a.to!)}.</>}</Row>
+        <Row is={m.model.status} ask="Is the list from the model in use?">List: model {m.model_id}. In use: model {m.model.active_id}.</Row>
+      </ul>
+      <div className="folds">
+        {!!inputs.items?.length && <Fold title="Inputs" note={inputs.items.length}><p className="quiet">Shift from the model's validation period. Below 0.1 is little change; {inputs.limit} or more raises an alert.</p>
+          <div className="scroll"><table><thead><tr><th>Input</th><th className="n">Shift</th><th>Result</th></tr></thead>
+            <tbody>{inputs.items.map((i) => <tr key={i.name}><td>{NAMES[i.name] ?? words(i.name)}</td><td className="n">{i.shift.toFixed(2)}</td><td><State is={i.status} /></td></tr>)}</tbody></table></div></Fold>}
+        <Fold title="Earlier lists" note={m.history.length}><div className="scroll"><table><thead><tr><th>List</th><th className="n">Alerts when made</th><th className="n">Score shift</th></tr></thead>
+          <tbody>{m.history.map((h) => <tr key={h.as_of}><td>{date(h.as_of)}</td><td className="n">{h.alerts ?? "Not checked"}</td><td className="n">{h.score_shift?.toFixed(2) ?? "Not measured"}</td></tr>)}</tbody></table></div></Fold>
+      </div>
     </Page>
   );
 }
+const Row = ({ is, ask, children }: { is: string; ask: string; children: ReactNode }) => <li><div>{ask}<small>{children}</small></div><State is={is} /></li>;
 
 /** One line on the weekly list, so an alert is not missed by someone who never opens Monitoring. */
 export function AlertLine() {
   const { data } = useLoad<Monitoring>("/monitoring");
   if (!data?.alerts.length) return null;
-  return <p className="bad" role="status">{data.alerts.length === 1 ? "Monitoring raised an alert" : `Monitoring raised ${data.alerts.length} alerts`} about this list. <Link to="/monitoring">See what it found</Link></p>;
+  return <p className="bad said" role="status">{data.alerts.length === 1 ? "1 alert" : `${data.alerts.length} alerts`} about this list. <Link to="/monitoring">See why</Link></p>;
 }

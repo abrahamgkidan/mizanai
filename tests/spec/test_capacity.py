@@ -323,3 +323,50 @@ def test_hidden_items_follow_the_filters(bank):
             assert sorted(ids(w["hidden"]["items"])) == sorted(i["loan_id"] for i in everything if i[field] == value)
             assert (w["total_flagged"], w["left_off"]) == (12, 0)
         assert worklist(bank, **{field: "nothing-like-this"})["hidden"]["items"] == []
+
+
+# --- What counts as reviewed -------------------------------------------------------------------------------------
+
+
+def old_decision(bank, loan, decision, run):
+    bank.sql(
+        "insert into review_decision (loan_id, run_id, decision, note, username) values (:l, :r, :d, 'x', 'risk_lead')",
+        l=loan, r=runs(bank)[run], d=decision,
+    )  # fmt: skip
+
+
+def is_reviewed(bank, loan):
+    return next(i["reviewed"] for i in worklist(bank)["items"] if i["loan_id"] == loan)
+
+
+def test_only_a_decision_on_the_flag_as_it_stands_counts_as_reviewed(bank):
+    """Contract, `reviewed`: a decision from before the present run of flags does not answer it."""
+    loan = ORDER[4]
+    old_decision(bank, loan, "contact_borrower", 0)
+    assert is_reviewed(bank, loan)
+    bank.sql("update loan_score set flagged = false where loan_id = :l and run_id = :r", l=loan, r=runs(bank)[1])
+    try:
+        assert not is_reviewed(bank, loan)
+        assert next(i for i in worklist(bank)["items"] if i["loan_id"] == loan)["decision_status"] == "contact_borrower"
+        decide(bank, loan, "contact_borrower")
+        assert is_reviewed(bank, loan)
+    finally:
+        bank.sql("update loan_score set flagged = true where loan_id = :l and run_id = :r", l=loan, r=runs(bank)[1])
+
+
+def test_a_dismissed_loan_that_came_back_is_to_be_reviewed_again(bank):
+    """REV-06, contract: the rise that brings it back is news, so the old dismissal does not count."""
+    loan = ORDER[5]
+    old_decision(bank, loan, "not_a_concern", 1)
+    set_score(bank, loan, 1, 0.40)
+    assert not is_reviewed(bank, loan)
+
+
+def test_progress_counts_a_loan_dismissed_from_this_list_and_ignores_filters(bank):
+    before = worklist(bank)["progress"]
+    loan = next(i["loan_id"] for i in worklist(bank)["items"] if not i["reviewed"])
+    decide(bank, loan)
+    after = worklist(bank)
+    assert loan not in ids(after["items"])
+    assert after["progress"] == {"reviewed": before["reviewed"] + 1, "of": before["of"]}
+    assert worklist(bank, district="nothing-like-this")["progress"] == after["progress"]

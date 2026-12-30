@@ -104,7 +104,8 @@ Decisions: `keep_watching`, `contact_borrower`, `prepare_restructuring`, `not_a_
 ```json
 {"as_of": "2025-03-31", "total_flagged": 2, "capacity": 50, "left_off": 0, "items": [
   {"rank": 1, "loan_id": "L00001", "sector": "sme", "district": "D01", "product": "term", "outstanding": 120000.0,
-   "currency": "ETB", "score": 0.81, "main_reason": "...", "records_set_aside": 0, "weeks_flagged": 3, "decision_status": "none"}],
+   "currency": "ETB", "score": 0.81, "main_reason": "...", "records_set_aside": 0, "weeks_flagged": 3, "decision_status": "none",
+   "reviewed": false, "recent": [{"days_late": 0, "paid": true}, {"days_late": 12, "paid": false}]}],
  "hidden": {"count": 1, "items": [{"loan_id": "L00003", "sector": "sme", "district": "D01", "product": "term",
    "outstanding": 70000.0, "currency": "ETB", "score": 0.55, "hidden_until": "2025-04-30T08:15:00+00:00"}]},
  "insufficient_history": {"count": 1, "items": [{"loan_id": "L00002", "sector": "sme", "district": "D01",
@@ -112,6 +113,11 @@ Decisions: `keep_watching`, `contact_borrower`, `prepare_restructuring`, `not_a_
 ```
 
 `records_set_aside` counts defective rows of that loan that were left out, so its figures may be wrong.
+`decision_status` is the newest decision ever. `reviewed` says whether it answers this flag: it was made on or after the
+first of the `weeks_flagged` lists, and it is not a dismissal that has ended. `progress` counts the reviewed loans of the
+whole list before filters, with those dismissed against this list. The top level also holds
+`"progress": {"reviewed": 0, "of": 2}`.
+`recent` holds the last 12 instalments to fall due, oldest first, with the same days late as on the loan page.
 For each date the list shows the run that was asked for last.
 
 `rank` is the rank within the listed loans the user may see, before filters. Before the first run `as_of` is null.
@@ -235,7 +241,7 @@ filters used and the number of loans. No borrower ID is in a file. Before the fi
   exported it and when. The first row of each table holds the column names.
 - **Monthly report, XLSX.** Sheets `Report` (`Measure`, `Done`, `Of`, `Share`, `Waiting`, `Target`, `Status`), `Districts` (`District`, `Flags`,
   `Reviewed`, `Reviewed of`, `Reviewed share`, `Acted on`, `Acted on of`, `Acted on share`), `Lists` (`Records as of`, `Made at`, `Loans`) and `About`.
-- **PDF.** The same tables on A4 pages, with the same words as the page, a page number, and who exported it and when on every page.
+- **PDF.** The page's tables on A4 pages, written out in full, with a page number, and who exported it and when on every page.
 - A PDF of the list holds at most 2,000 loans, all tables together; above that it is refused with 422, and XLSX has them all.
 - Numbers are numbers in XLSX. Text from the lender is always text, never a formula, and in XLSX exactly as it was sent. Ethiopic script is shown as such.
 

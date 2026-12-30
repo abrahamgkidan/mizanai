@@ -21,7 +21,7 @@ try {
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  await page.getByRole("heading", { name: "Weekly list" }).waitFor();
+  await page.getByRole("heading", { name: /loans? (to review|reviewed)$/ }).waitFor();
   const rows = page.locator("table.list tbody tr");
   await rows.first().waitFor();
   const total = await rows.count();
@@ -31,20 +31,22 @@ try {
 
   const sector = await page.getByLabel("Sector").locator("option").nth(1).getAttribute("value");
   await page.getByLabel("Sector").selectOption(sector);
-  await page.getByText(new RegExp(`of ${total} loans on the list`)).waitFor();
+  await page.getByText(new RegExp(`of ${total} loans?$`)).waitFor();
   assert.ok((await rows.count()) <= total);
-  await page.getByRole("button", { name: "Clear filters" }).click();
-  await page.getByText(new RegExp(`^${total} loans on the list`)).waitFor();
+  await page.getByRole("button", { name: "Clear" }).click();
+  await page.waitForFunction((n) => document.querySelectorAll("table.list tbody tr").length === n, total);
 
   const loan = await rows.first().getByRole("link").innerText();
   const main = await rows.first().locator(".why").innerText();
   await rows.first().getByRole("link").click();
   await page.getByRole("heading", { name: loan }).waitFor();
   assert.equal(await page.locator(".reasons li p").first().innerText(), main, "the main reason comes first");
-  await page.getByText("Days late, by instalment").waitFor();
+  await page.locator("figure").getByText("Days late", { exact: true }).waitFor();
 
   const note = `Checked ${Date.now()}`;
   await page.getByRole("radio", { name: "Contact borrower" }).check();
+  await page.keyboard.press("Tab");
+  assert.ok(await page.getByLabel("Note").evaluate((e) => e === document.activeElement), "Tab goes from the choice to the note");
   await page.getByLabel("Note").fill(note);
   await page.getByRole("button", { name: "Save decision" }).click();
   await page.locator(".history li", { hasText: note }).filter({ hasText: OFFICER }).filter({ hasText: "Contact borrower" }).waitFor();
@@ -52,6 +54,7 @@ try {
 
   await page.getByRole("link", { name: "Weekly list" }).first().click();
   await rows.first().getByText("Contact borrower").waitFor();
+  await page.getByText(new RegExp(`^[1-9]\\d* of ${total} reviewed$`)).waitFor();
 
   const open = page.locator("table.list").getByRole("link", { name: loan, exact: true });
   await open.click();
@@ -59,7 +62,7 @@ try {
   await page.getByRole("button", { name: "Save decision" }).click();
   await page.getByText("Hidden from the weekly list").waitFor();
   await page.getByRole("link", { name: "Weekly list" }).first().click();
-  await page.getByText(/hidden as not a concern/).click();
+  await page.getByText("Hidden as not a concern").click();
   assert.equal(await open.count(), 0, "a dismissed loan leaves the list");
   await shot("hidden");
   await page.getByRole("link", { name: loan, exact: true }).click();

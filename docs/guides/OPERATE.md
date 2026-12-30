@@ -8,7 +8,8 @@
    - *Rejected:* over 2% of rows are defective. Nothing changed and the last good batch is still in use. Download the
      defect list, send it to whoever makes the export, and import a corrected file.
 3. Check that the batch says *Scored*. If scoring fails, a red notice on every page says so. See "When a job fails" below.
-4. **Officers:** open **Weekly list** and work from the top.
+4. **Officers:** press *Start review* on **Weekly list**. It opens the first loan not yet reviewed, and *Next loan* leads on. Keys 1 to 4
+   choose a decision; anyone can turn them off by clicking their name at the top.
 
 Importing the same files twice does nothing. The date must not be in the future or much later than the export:
 if ten or more instalments fell due after the last recorded payment, over 14 days earlier, scoring is refused, because
@@ -90,7 +91,7 @@ says how many flagged loans were left off. Officers see the listed loans in thei
 
 ## Export the list or the monthly report
 
-The *PDF* and *Excel* buttons on **Weekly list** and **Monthly report** save what the page shows, with the filters chosen.
+*Export* on **Weekly list** and **Monthly report** saves what the page shows as PDF or Excel, with the filters chosen.
 Officers get only their own districts. Each export is in the audit log. Above 2,000 loans only Excel works.
 
 An exported file is loan data outside MizanAI: nobody can see who opens it. Keep it on the bank's own machines, do not mail it outside,

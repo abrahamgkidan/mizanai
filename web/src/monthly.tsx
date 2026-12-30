@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { date, moment, post, type Goal, type Monthly, type User } from "./api";
 import { pct } from "./office";
-import { Export, Fold, Page, Tag, Waiting, useLoad } from "./ui";
+import { Export, Fold, Page, Waiting, useLoad } from "./ui";
 
 const name = (month: string) => new Date(`${month}-01T00:00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 const known = (v: number | null) => (v === null ? "Not known yet" : pct(v));
@@ -17,12 +17,12 @@ export function MonthlyReport({ user }: { user: User }) {
   );
   const goal = (label: string, g: Goal) => (
     <div><h2>{label}</h2>
-      <p className={g.share === null ? "big quiet" : "big"}>{known(g.share)} {g.status !== "not_known" && <Tag kind={g.status === "met" ? "good" : "flag"}>{g.status === "met" ? "Met" : "Below"}</Tag>}</p>
+      <p className={g.share === null ? "result none" : g.status === "below" ? "result below" : "result"}>{known(g.share)}</p>
       <div className="meter" role="img" aria-label={`Target ${pct(g.target)}`}><i style={{ width: `${(g.share ?? 0) * 100}%` }} /><b style={{ left: `${g.target * 100}%` }} /></div>
-      <small>{g.done} of {g.of}, {g.waiting} still waiting</small><small>Target {pct(g.target)}{r.targets.signed_by ? "" : ", not signed"}</small></div>
+      <small>{g.status === "met" ? "Met the target of" : g.status === "below" ? "Below the target of" : "Target"} {pct(g.target)}{r.targets.signed_by ? "" : ", not signed"}</small><small>{g.done} of {g.of}, {g.waiting} still waiting</small></div>
   );
   return (
-    <Page title="Monthly report" sub={`${r.flags} new ${r.flags === 1 ? "flag" : "flags"}`}
+    <Page title="Monthly report" sub={<p>{r.flags} new {r.flags === 1 ? "flag" : "flags"}</p>}
       aside={<div className="pick"><label><span className="sr">Month</span><select value={r.month} onChange={(e) => setMonth(e.target.value)}>{r.months.map((m) => <option key={m} value={m}>{name(m)}</option>)}</select></label><Export path="/reports/monthly" query={`month=${r.month}`} /></div>}>
       <div className="stats">{goal(`Reviewed within ${r.reviewed.days} days`, r.reviewed)}{goal(`Acted on within ${r.acted.days} days`, r.acted)}</div>
       <Targets r={r} user={user} saved={reload} />

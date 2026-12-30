@@ -3,6 +3,7 @@ import {
   ApiError, ROLES, date, get, moment, money, post, words,
   type AuditCheck, type AuditItem, type Batch, type Report, type Role, type Side, type User,
 } from "./api";
+import { Units } from "./charts";
 import { Fold, Page, Said, Tag, Waiting, useLoad } from "./ui";
 
 export const pct = (v: number | null | undefined) => (v == null ? "No cases" : `${Math.round(+(v * 100).toFixed(6))}%`);
@@ -24,18 +25,19 @@ export function ReportPage({ title, report: r, children }: { title: ReactNode; r
   });
   const days = (k: string) => sides.map((s, i) => <td key={i} className="n">{s.counts[k].numerator ? `${Math.round(s.metrics[k]!)} days` : "None caught"}<small>{s.counts[k].numerator} loans</small></td>);
   const plain = (f: (s: Side) => number) => sides.map((s, i) => <td key={i} className="n">{f(s)}</td>);
-  const part = (k: string) => (s: Side) => ({ v: s.metrics[k], said: pct(s.metrics[k]), of: `${s.counts[k].numerator} of ${s.counts[k].denominator}` });
-  const early = (s: Side) => { const c = s.counts.median_days_before_miss, v = s.metrics.median_days_before_miss; return { v: c.numerator ? v : null, said: c.numerator ? `${Math.round(v!)} days` : "None", of: `${c.numerator} loans` }; };
-  const missed = (s: Side) => ({ v: s.missed_problem_loans, said: String(s.missed_problem_loans), of: `of ${s.counts.recall_before_miss.denominator}` });
+  const caught = r.model.counts.recall_before_miss, rules = r.rules_same_alerts.counts.recall_before_miss;
   return (
-    <Page title={title} name={title === "Back-test results" ? "Back-test" : "Model report"} sub={<><span>Scores {date(r.period.from)} to {date(r.period.to)}</span><span>Outcomes to {date(r.period.outcomes_to)}</span></>}>
-      <p className="quiet lead">{r.notes.join(" ")}</p>
-      <div className="versus">
-        <Versus title="Warning before the first missed payment" note="Median, for the loans caught" sides={sides} of={early} />
-        <Versus title="Flags that were right" sides={sides} of={part("precision")} top={1} />
-        <Versus title="Problem loans flagged in time" sides={sides} of={part("recall_before_miss")} top={1} />
-        <Versus title="Problem loans missed" note="Fewer is better" sides={sides} of={missed} top={r.model.counts.recall_before_miss.denominator} />
-      </div>
+    <Page title={title} name={title === "Back-test results" ? "Back-test" : "Model report"} sub={r.notes.map((n) => <p key={n}>{n}</p>)}>
+      <p className="headline">MizanAI flagged {caught.numerator} of {caught.denominator} problem loans before the first missed payment. Simple rules flagged {rules.numerator}.</p>
+      <Units rows={sides.map((s, i) => ({ name: SIDES[i], caught: s.counts.recall_before_miss.numerator, of: s.counts.recall_before_miss.denominator }))} />
+      <div className="scroll"><table className="score">
+        <thead><tr><th><span className="sr">Measure</span></th>{SIDES.map((s) => <th key={s} className="n">{s}</th>)}</tr></thead>
+        <tbody>
+          <tr><td>Days of warning<small>Median, for the loans flagged in time</small></td>{sides.map((s, i) => <td key={i} className="n">{s.counts.median_days_before_miss.numerator ? Math.round(s.metrics.median_days_before_miss!) : "None"}</td>)}</tr>
+          <tr><td>Flags that were right</td>{sides.map((s, i) => <td key={i} className="n">{pct(s.metrics.precision)}<small>{s.counts.precision.numerator} of {s.counts.precision.denominator}</small></td>)}</tr>
+          <tr><td>Problem loans missed</td>{plain((s) => s.missed_problem_loans)}</tr>
+        </tbody>
+      </table></div>
       <div className="folds">
         <Fold title="All measures">
           <div className="scroll"><table className="compare">
@@ -64,23 +66,13 @@ export function ReportPage({ title, report: r, children }: { title: ReactNode; r
             <tbody>{r.missed_problem_loans.map((m) => <tr key={m.loan_id}><td>{m.loan_id}</td><td>{date(m.first_missed_payment)}</td><td>{words(m.sector)}</td><td>{m.likely_reason}</td></tr>)}</tbody></table></div>
         </Fold>
       </div>
+      <p className="foot">Scores from {date(r.period.from)} to {date(r.period.to)}, outcomes to {date(r.period.outcomes_to)}.</p>
       {children}
     </Page>
   );
 }
 
 const SIDES = ["MizanAI", "Simple rules, same number of flags", "Simple rules, standard setting"];
-
-/** One measure, with MizanAI beside the simple rules (RPT-02). */
-function Versus({ title, note, sides, of, top }: { title: string; note?: string; sides: Side[]; of: (s: Side) => { v: number | null; said: string; of: string }; top?: number }) {
-  const rows = sides.map(of), most = top ?? Math.max(1, ...rows.map((r) => r.v ?? 0));
-  return (
-    <section><h2>{title}</h2><p className="big">{rows[0].said}</p>
-      <ul>{rows.map((r, i) => <li key={i}><span>{SIDES[i]}</span><span className="n">{r.said} <small>{r.of}</small></span><i style={{ width: `${((r.v ?? 0) / most) * 100}%` }} /></li>)}</ul>
-      {note && <small>{note}</small>}
-    </section>
-  );
-}
 
 const FILES = ["loans", "schedule", "payments", "events", "watchlist"] as const;
 

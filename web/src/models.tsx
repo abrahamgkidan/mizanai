@@ -71,8 +71,8 @@ export function Monitor() {
   if (!m.as_of) return <Page title="Monitoring"><div className="empty"><h2>Nothing scored yet</h2><p>The checks run with every weekly list.</p></div></Page>;
   const { inputs, scores, freshness: f, accuracy: a } = m;
   return (
-    <Page title="Monitoring" sub={<><span>List of {date(m.as_of)}</span><span>Model {m.model_id}</span></>}>
-      {m.alerts.length ? <div className="notice bad" role="alert">{m.alerts.map((x) => <p key={x.message}>{named(x.message)}</p>)}</div>
+    <Page title="Monitoring" sub={<><p>List of {date(m.as_of)}</p><p>Model {m.model_id}</p></>}>
+      {m.alerts.length ? <div className="notice" role="alert">{m.alerts.map((x) => <p key={x.message}>{named(x.message)}</p>)}</div>
         : <p className="good said" role="status">No alerts</p>}
       <ul className="checks">
         <Row is={inputs.status} ask="Are the loans like those the model learned from?">{inputs.note ?? `${inputs.items!.filter((i) => i.status === "ok").length} of ${inputs.items!.length} inputs are within the limit`}</Row>

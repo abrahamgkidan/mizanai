@@ -49,6 +49,8 @@ class Document:
 
 
 def words(code: str) -> str:
+    if code == "sme":
+        return "SME"
     s = code.replace("_", " ")
     return s[:1].upper() + s[1:]
 

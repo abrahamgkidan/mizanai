@@ -53,3 +53,8 @@ def test_long_words_break_inside_their_column():
     whole = "".join(parts)
     for word in ("DBE-HAWASSA-2021-000123456", "SouthNationsNationalitiesAndPeoples"):
         assert word[:4] in whole and not any(word[-20:] in s for s in parts), parts
+
+
+def test_sme_is_written_as_on_the_page():
+    assert export.words("sme") == "SME"
+    assert export.words("lease_finance") == "Lease finance"

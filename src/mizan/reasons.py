@@ -17,10 +17,9 @@ WORTH_SAYING_DAYS = 3.0
 # {placeholders} are filled with a number and its unit, such as "18 days".
 TEMPLATES: dict[str, str] = {
     "LATE_RISING": "The last three instalments were paid {last3} late on average, up from {prev3}.",
-    "LATE_RISING_OPEN": "Counting what is still owed, the last three instalments are {last3} late on average so far, "
-    "up from {prev3}.",
+    "LATE_RISING_OPEN": "The last three instalments are {last3} late on average so far, up from {prev3}.",
     "LATE": "The last three instalments were paid {last3} late on average.",
-    "LATE_OPEN": "Counting what is still owed, the last three instalments are {last3} late on average so far.",
+    "LATE_OPEN": "The last three instalments are {last3} late on average so far.",
     "SPLIT": "Of the last six instalments, {splits} arrived in part or in more than one payment.",
     "SPLIT_SHORT": "Of the instalments due so far, {splits} arrived in part or in more than one payment.",
     "OVERDUE": "The oldest instalment not yet paid in full is {dpd} past due.",

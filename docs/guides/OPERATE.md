@@ -108,7 +108,8 @@ MizanAI has a draft in Amharic of each reason. **The drafts have not been checke
 
 From then on a language choice on the weekly list and the loan page offers አማርኛ. Exports follow that choice. A reason without an approved wording
 stays in English. *Withdraw* takes a wording away at once. Numbers come from the English sentence, so both languages always show the same.
-If a new version of MizanAI changes the English of a reason, its Amharic must be approved again.
+If a new version of MizanAI changes the English of a reason, its Amharic must be approved again. This version shortens two:
+the ones that begin "The last three instalments are". Lists made before the upgrade keep the old English until they are scored again.
 
 Only the reasons are in Amharic, not the rest of the page. Dates are in the Western calendar and say so (እ.ኤ.አ.).
 

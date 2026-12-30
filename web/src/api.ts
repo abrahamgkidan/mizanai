@@ -5,12 +5,12 @@ export interface LoanRow {
   loan_id: string; sector: string; district: string; product: string; outstanding: number; currency: string;
 }
 export interface ListItem extends LoanRow {
-  rank: number; score: number; main_reason: string; main_reason_amharic: string | null; records_set_aside: number; weeks_flagged: number; decision_status: Decision | "none";
+  rank: number; score: number; main_reason: string; main_reason_amharic: string | null; records_set_aside: number; weeks_flagged: number; decision_status: Decision | "none"; reviewed: boolean; recent: { days_late: number; paid: boolean }[];
 }
 export interface Worklist {
   as_of: string | null; total_flagged: number; capacity: number; left_off: number; items: ListItem[];
   hidden: { count: number; items: (LoanRow & { score: number; hidden_until: string })[] };
-  insufficient_history: { count: number; items: LoanRow[] };
+  insufficient_history: { count: number; items: LoanRow[] }; progress: { reviewed: number; of: number };
 }
 export interface Template {
   code: string; english: string; draft: string; amharic: string | null; approved_by: string | null; approved_on: string | null; set_by: string | null;
@@ -83,12 +83,20 @@ export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly body: unknown) { super(message); }
 }
 
+/** Answers already seen, so that going back is instant. They are asked for again each time, and dropped when anything changes. */
+const seen = new Map<string, unknown>();
+let age = 0;
+export const forget = () => { seen.clear(); age++; };
+export const recall = <T,>(path: string | null) => (path === null ? undefined : seen.get(path) as T | undefined);
+
 let onSignedOut = () => {};
 export const whenSignedOut = (f: () => void) => { onSignedOut = f; };
 
 async function call<T>(method: string, path: string, body?: object): Promise<T> {
   const form = body instanceof FormData;
   let r: Response;
+  if (method === "POST") forget();
+  const asked = age;
   try {
     r = await fetch(`/api${path}`, {
       method,
@@ -99,11 +107,14 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
     throw new ApiError(0, "The server did not answer. Check your connection and try again.", null);
   }
   const data = r.status === 204 ? null : await r.json().catch(() => null);
+  if (method === "POST") forget();
   if (!r.ok) {
-    if (r.status === 401 && path !== "/auth/login") onSignedOut();
+    if (r.status < 500) seen.delete(path);
+    if (r.status === 401 && path !== "/auth/login") { forget(); onSignedOut(); }
     const d = data?.detail;
     throw new ApiError(r.status, typeof d === "string" ? sentence(d) : "That request was not accepted. Check the values and try again.", data);
   }
+  if (method === "GET" && asked === age) seen.set(path, data);
   return data as T;
 }
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? "" : ".");

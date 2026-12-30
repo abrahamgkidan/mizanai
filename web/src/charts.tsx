@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { date, type LoanPage, type ScorePoint } from "./api";
 
-const L = 28, R = 4, T = 14;
+const L = 28, R = 4, T = 24;
 
 /** The chart is drawn at its real width, so its text keeps its size on every screen. */
 function useWidth() {
@@ -38,10 +38,11 @@ function useCursor(n: number) {
 export function Spark({ recent }: { recent: { days_late: number; paid: boolean }[] }) {
   const top = Math.max(15, ...recent.map((r) => r.days_late)), last = recent.length - 1;
   return (
-    <svg className="spark" viewBox="0 0 96 28" role="img" aria-label={`Days late, oldest first: ${recent.map((r) => r.days_late).join(", ")}`}>
+    <svg className="spark" viewBox="0 0 132 44" role="img" aria-label={`Days late, oldest first: ${recent.map((r) => r.days_late).join(", ")}`}>
       {recent.map((r, i) => {
-        const h = r.days_late ? Math.max(3, (r.days_late / top) * 27) : 1.5;
-        return <rect key={i} x={(12 - recent.length + i) * 8 + 1} y={28 - h} width={6} height={h} rx={r.days_late ? 1.5 : 0.75} className={!r.days_late ? "none" : i > last - 3 ? "now" : "then"} />;
+        const x = (12 - recent.length + i) * 11 + 3, h = Math.max(2, (r.days_late / top) * 42);
+        return r.paid || h < 4 ? <rect key={i} x={x} y={44 - h} width={7} height={h} className={!r.days_late ? "none" : i > last - 3 ? "now" : "then"} />
+          : <rect key={i} x={x + 0.75} y={44.75 - h} width={5.5} height={h - 1.5} className="open" />;
       })}
     </svg>
   );
@@ -62,40 +63,51 @@ export function Lateness({ page }: { page: LoanPage }) {
   const fact = Object.fromEntries(page.reasons.flatMap((r) => r.evidence).map((e) => [e.metric, e.value]));
   const due = fallen.length; // an instalment paid ahead of its date is not in the averages
   const groups = ([["avg_days_late_prev3", due - 6], ["avg_days_late_last3", due - 3]] as const).filter(([k, from]) => fact[k] !== undefined && from >= 0);
-  const crowded = groups.some(([, from]) => (from * (w - L - R)) / rows.length < 90);
-  const H = crowded ? 280 : groups.length ? 262 : 210, floor = groups.length ? 186 : 182;
-  const top = Math.max(10, Math.ceil(Math.max(...rows.map((r) => r.days_late!)) / 10) * 10);
-  const slot = (w - L - R) / rows.length, wide = Math.min(28, slot * 0.72);
-  const y = (v: number) => floor - (v / top) * (floor - T), x = (i: number) => L + slot * (i + 0.5);
+  const slot = w / rows.length, wide = Math.min(18, slot * 0.6), H = groups.length ? 306 : 230, floor = 200;
+  const top = Math.max(10, ...rows.map((r) => r.days_late!));
+  const y = (v: number) => floor - (v / top) * (floor - T), x = (i: number) => slot * (i + 0.5);
   const hot = at === null ? null : rows[at];
-  const column = (i: number, v: number) => {
-    const h = floor - y(v), r = Math.min(4, h, wide / 2), a = x(i) - wide / 2, b = a + wide;
-    return `M${a} ${floor}V${y(v) + r}Q${a} ${y(v)} ${a + r} ${y(v)}H${b - r}Q${b} ${y(v)} ${b} ${y(v) + r}V${floor}Z`;
-  };
+  const crowded = groups.some(([, from]) => from * slot < 100);
   return (
     <figure>
-      <figcaption><strong>Days late</strong>{rows.some((r) => r.state !== "paid") && <span className="legend"><i />Not yet paid in full</span>}</figcaption>
+      <figcaption><strong>Days late</strong> {rows.some((r) => r.state !== "paid" && r.days_late) && "Outlined bars are not yet paid in full."}</figcaption>
       <div className="plot" ref={box}>
         <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} role="img" aria-label="Days late for each recent instalment. Payments, below, lists every value." {...keys}>
-          <defs><pattern id="open" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" className="paper" /><rect width="3" height="6" className="ink" /></pattern></defs>
-          {[top / 2, top].map((v) => <g key={v}><line x1={L} x2={w - R} y1={y(v)} y2={y(v)} className="grid" /><text x={0} y={y(v) + 4}>{v}</text></g>)}
-          <line x1={L} x2={w - R} y1={floor} y2={floor} className="axis" />
-          {rows.map((r, i) => (
-            <g key={r.instalment_no} onPointerEnter={() => set(i)}>
-              <rect x={x(i) - slot / 2} y={T} width={slot} height={floor - T} className={at === i ? "band on" : "band"} />
-              {r.days_late! > 0 && <path d={column(i, r.days_late!)} className={r.state !== "paid" ? "open" : i >= due - 3 && i < due ? "now" : "then"} />}
-            </g>
-          ))}
-          {groups.map(([k, from]) => {
-            const a = x(from) - slot / 2 + 3, b = x(from + 2) + slot / 2 - 3, m = (a + b) / 2;
-            return <g key={k} className={k.endsWith("last3") ? "mean now" : "mean"}><path d={`M${a} ${floor + 8}v5H${b}v-5`} /><text x={m} y={floor + 40} textAnchor="middle" className="value">{whole(fact[k])}</text><text x={m} y={floor + 57} textAnchor="middle">average</text></g>;
+          {rows.map((r, i) => {
+            const v = r.days_late!, tone = i >= due - 3 && i < due ? "now" : "then", h = floor - y(v);
+            return (
+              <g key={r.instalment_no} onPointerEnter={() => set(i)}>
+                <rect x={x(i) - slot / 2} y={0} width={slot} height={floor} className={at === i ? "band on" : "band"} />
+                {!v ? <rect x={x(i) - wide / 2} y={floor - 2} width={wide} height={2} className="none" />
+                  : r.state === "paid" ? <rect x={x(i) - wide / 2} y={y(v)} width={wide} height={h} className={tone} />
+                  : <rect x={x(i) - wide / 2 + 1} y={y(v) + 1} width={wide - 2} height={Math.max(1, h - 2)} className={`open ${tone}`} />}
+                {v > 0 && slot >= 20 && <text x={v > 99 ? Math.min(x(i), w - 14) : x(i)} y={y(v) - 7} textAnchor="middle" className={`value ${tone}`}>{v}</text>}
+              </g>
+            );
           })}
-          <text x={L} y={crowded ? H - 6 : floor + 20}>{crowded && "From "}{date(rows[0].due_date)}</text>
-          {!groups.length && rows.length > 3 && <text x={w - R} y={floor + 20} textAnchor="end">{date(rows[rows.length - 1].due_date)}</text>}
+          {groups.map(([k, from]) => {
+            const a = x(from) - wide / 2, b = x(from + 2) + wide / 2, last = k.endsWith("last3");
+            return <g key={k} className={last ? "mean now" : "mean"}><rect x={a} y={floor + 14} width={b - a} height={3} /><text x={a} y={floor + 52} className="figure">{whole(fact[k])}</text><text x={a} y={floor + 74}>average</text></g>;
+          })}
+          <text x={(slot - wide) / 2} y={crowded ? H - 4 : floor + 24}>{crowded && "From "}{date(rows[0].due_date)}</text>
+          {!groups.length && rows.length > 3 && <text x={w - (slot - wide) / 2} y={floor + 24} textAnchor="end">{date(rows[rows.length - 1].due_date)}</text>}
         </svg>
-        {hot && <Tip x={x(at!)} y={y(hot.days_late!)} w={w} lines={[`${hot.days_late} ${DAYS(hot.days_late!)} late`, `Instalment ${hot.instalment_no}, due ${date(hot.due_date)}`, hot.paid_in_full_at ? `Paid ${date(hot.paid_in_full_at)}` : "Not yet paid in full"]} />}
+        {hot && <Tip x={x(at!)} y={Math.max(40, y(hot.days_late!))} w={w} lines={[`${hot.days_late} ${DAYS(hot.days_late!)} late`, `Instalment ${hot.instalment_no}, due ${date(hot.due_date)}`, hot.paid_in_full_at ? `Paid ${date(hot.paid_in_full_at)}` : "Not yet paid in full"]} />}
       </div>
     </figure>
+  );
+}
+
+/** One mark for each problem loan, filled when it was flagged in time, so what was missed is as plain as what was caught. */
+export function Units({ rows }: { rows: { name: string; caught: number; of: number }[] }) {
+  return (
+    <ul className="units">{rows.map((r) => (
+      <li key={r.name}>
+        <p><strong>{r.name}</strong><span>{r.caught} caught, {r.of - r.caught} missed</span></p>
+        {r.of <= 300 ? <div aria-hidden="true">{Array.from({ length: r.of }, (_, i) => <i key={i} className={i < r.caught ? "on" : ""} />)}</div>
+          : <div aria-hidden="true" className="long">{r.caught > 0 && <i className="on" style={{ flexGrow: r.caught }} />}{r.of > r.caught && <i style={{ flexGrow: r.of - r.caught }} />}</div>}
+      </li>
+    ))}</ul>
   );
 }
 
@@ -109,7 +121,7 @@ export function ScoreHistory({ points }: { points: ScorePoint[] }) {
   const hot = at === null ? null : rows[at];
   return (
     <figure>
-      <figcaption><strong>Score by week</strong><span className="legend"><i className="dot" />Flagged that week</span></figcaption>
+      <figcaption><strong>Score by week</strong> Dots mark the weeks it was flagged.</figcaption>
       <div className="plot" ref={box}>
         <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} role="img" aria-label={`Risk score each week, from ${rows[0].score} to ${rows[rows.length - 1].score}`} {...keys}
           onPointerMove={(e) => set(Math.max(0, Math.min(rows.length - 1, Math.round(((e.clientX - e.currentTarget.getBoundingClientRect().left - L - 6) / wide) * (rows.length - 1)))))}>

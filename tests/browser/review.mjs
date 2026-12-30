@@ -29,13 +29,12 @@ try {
   assert.deepEqual(ranks.map(Number), ranks.map((_, i) => i + 1), "the list is in rank order");
   await shot("list");
 
-  await page.getByText("Filter", { exact: true }).click();
   const sector = await page.getByLabel("Sector").locator("option").nth(1).getAttribute("value");
   await page.getByLabel("Sector").selectOption(sector);
   await page.getByText(new RegExp(`of ${total} loans?$`)).waitFor();
   assert.ok((await rows.count()) <= total);
-  await page.getByRole("button", { name: /^Remove filter/ }).click();
-  await page.getByText(new RegExp(`^${total} loans?$`)).waitFor();
+  await page.getByRole("button", { name: "Clear" }).click();
+  await page.waitForFunction((n) => document.querySelectorAll("table.list tbody tr").length === n, total);
 
   const loan = await rows.first().getByRole("link").innerText();
   const main = await rows.first().locator(".why").innerText();
@@ -46,6 +45,8 @@ try {
 
   const note = `Checked ${Date.now()}`;
   await page.getByRole("radio", { name: "Contact borrower" }).check();
+  await page.keyboard.press("Tab");
+  assert.ok(await page.getByLabel("Note").evaluate((e) => e === document.activeElement), "Tab goes from the choice to the note");
   await page.getByLabel("Note").fill(note);
   await page.getByRole("button", { name: "Save decision" }).click();
   await page.locator(".history li", { hasText: note }).filter({ hasText: OFFICER }).filter({ hasText: "Contact borrower" }).waitFor();

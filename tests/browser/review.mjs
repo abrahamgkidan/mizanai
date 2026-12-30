@@ -21,7 +21,7 @@ try {
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  await page.getByRole("heading", { name: "Weekly list" }).waitFor();
+  await page.getByRole("heading", { name: /loans? (to review|reviewed)$/ }).waitFor();
   const rows = page.locator("table.list tbody tr");
   await rows.first().waitFor();
   const total = await rows.count();
@@ -29,11 +29,12 @@ try {
   assert.deepEqual(ranks.map(Number), ranks.map((_, i) => i + 1), "the list is in rank order");
   await shot("list");
 
+  await page.getByText("Filter", { exact: true }).click();
   const sector = await page.getByLabel("Sector").locator("option").nth(1).getAttribute("value");
   await page.getByLabel("Sector").selectOption(sector);
   await page.getByText(new RegExp(`of ${total} loans?$`)).waitFor();
   assert.ok((await rows.count()) <= total);
-  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.getByRole("button", { name: /^Remove filter/ }).click();
   await page.getByText(new RegExp(`^${total} loans?$`)).waitFor();
 
   const loan = await rows.first().getByRole("link").innerText();
@@ -41,7 +42,7 @@ try {
   await rows.first().getByRole("link").click();
   await page.getByRole("heading", { name: loan }).waitFor();
   assert.equal(await page.locator(".reasons li p").first().innerText(), main, "the main reason comes first");
-  await page.getByText("Days late, by instalment").waitFor();
+  await page.locator("figure").getByText("Days late", { exact: true }).waitFor();
 
   const note = `Checked ${Date.now()}`;
   await page.getByRole("radio", { name: "Contact borrower" }).check();
@@ -52,6 +53,7 @@ try {
 
   await page.getByRole("link", { name: "Weekly list" }).first().click();
   await rows.first().getByText("Contact borrower").waitFor();
+  await page.getByText(new RegExp(`^[1-9]\\d* of ${total} reviewed$`)).waitFor();
 
   const open = page.locator("table.list").getByRole("link", { name: loan, exact: true });
   await open.click();

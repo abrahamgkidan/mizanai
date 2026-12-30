@@ -3,7 +3,7 @@ import {
   ApiError, ROLES, date, get, moment, money, post, words,
   type AuditCheck, type AuditItem, type Batch, type Report, type Role, type Side, type User,
 } from "./api";
-import { Page, Tag, Waiting, useLoad } from "./ui";
+import { Fold, Page, Tag, Waiting, useLoad } from "./ui";
 
 export const pct = (v: number | null | undefined) => (v == null ? "No cases" : `${Math.round(+(v * 100).toFixed(6))}%`);
 
@@ -16,22 +16,23 @@ export function NoReport({ error, reload }: { error?: ApiError; reload: () => vo
   return <Page title="Back-test results">{error?.status === 404 ? <div className="empty"><h2>No report yet</h2><p>This model was registered without a back-test report.</p></div> : <Waiting error={error} reload={reload} />}</Page>;
 }
 
-export function ReportPage({ title, report: r, children }: { title: string; report: Report; children?: ReactNode }) {
+export function ReportPage({ title, report: r, children }: { title: ReactNode; report: Report; children?: ReactNode }) {
+  const [range, setRange] = useState(false);
   const sides: Side[] = [r.model, r.rules_same_alerts, r.rules];
   const share = (k: string) => sides.map((s, i) => {
     const ci = s.ci95[k];
-    return <td key={i} className="n"><b>{pct(s.metrics[k])}</b><small>{s.counts[k].numerator} of {s.counts[k].denominator}</small>{ci?.[0] != null && <small>95% interval {pct(ci[0])} to {pct(ci[1])}</small>}</td>;
+    return <td key={i} className="n"><b>{pct(s.metrics[k])}</b><small>{s.counts[k].numerator} of {s.counts[k].denominator}</small>{range && ci?.[0] != null && <small>{pct(ci[0])} to {pct(ci[1])}</small>}</td>;
   });
   const days = (k: string) => sides.map((s, i) => <td key={i} className="n"><b>{s.counts[k].numerator ? `${Math.round(s.metrics[k]!)} days` : "None caught"}</b><small>{s.counts[k].numerator} loans</small></td>);
   const plain = (f: (s: Side) => number) => sides.map((s, i) => <td key={i} className="n"><b>{f(s)}</b></td>);
   return (
-    <Page title={title} aside={<p className="quiet">Weekly scores {date(r.period.from)} to {date(r.period.to)}, outcomes to {date(r.period.outcomes_to)}</p>}>
-      <ul className="notes">{r.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+    <Page title={title} sub={<><span>Scores {date(r.period.from)} to {date(r.period.to)}</span><span>Outcomes to {date(r.period.outcomes_to)}</span></>}>
+      <p className="quiet lead">{r.notes.join(" ")}</p>
       <div className="scroll"><table className="compare">
-        <thead><tr><th>Measure</th><th className="n">MizanAI</th><th className="n">Simple rules, same number of flags</th><th className="n">Simple rules, standard setting</th></tr></thead>
+        <thead><tr><th>Measure</th><th className="n">MizanAI</th><th className="n">Simple rules,<br />same number of flags</th><th className="n">Simple rules,<br />standard setting</th></tr></thead>
         <tbody>
-          <tr><td>Median days flagged before the first missed payment</td>{days("median_days_before_miss")}</tr>
-          <tr><td>Median days ahead of the bank's watch list</td>{days("median_days_before_watchlist")}</tr>
+          <tr><td>Median days before the first missed payment</td>{days("median_days_before_miss")}</tr>
+          <tr><td>Median days ahead of the watch list</td>{days("median_days_before_watchlist")}</tr>
           <tr><td>Correct flags</td>{share("precision")}</tr>
           <tr><td>Unneeded flags</td>{plain((s) => s.unneeded_flags)}</tr>
           <tr><td>Problem loans flagged before the miss</td>{share("recall_before_miss")}</tr>
@@ -39,17 +40,20 @@ export function ReportPage({ title, report: r, children }: { title: string; repo
           <tr><td>Problem loans missed</td>{plain((s) => s.missed_problem_loans)}</tr>
         </tbody>
       </table></div>
-      {Object.entries(r.segments).map(([name, groups]) => (
-        <section key={name}><h2>By {name}</h2><div className="scroll"><table>
-          <thead><tr><th>Group</th><th className="n">Correct flags</th><th className="n">Caught before the miss</th><th className="n">Median days</th></tr></thead>
-          <tbody>{groups.map((g) => (
-            <tr key={g.group}><td>{words(g.group)}</td><td className="n">{pct(g.precision)}<small>{g.correct} of {g.alerts}</small></td><td className="n">{pct(g.recall_before_miss)}<small>{g.caught} of {g.problem_loans}</small></td><td className="n">{g.median_days_before_miss ?? "None caught"}</td></tr>
-          ))}</tbody></table></div></section>
-      ))}
-      <details><summary>{r.missed_problem_loans.length} problem loans were missed</summary>
-        <div className="scroll"><table><thead><tr><th>Loan</th><th>First missed payment</th><th>Sector</th><th>Likely reason</th></tr></thead>
-          <tbody>{r.missed_problem_loans.map((m) => <tr key={m.loan_id}><td>{m.loan_id}</td><td>{date(m.first_missed_payment)}</td><td>{words(m.sector)}</td><td>{m.likely_reason}</td></tr>)}</tbody></table></div>
-      </details>
+      <button className="plain" onClick={() => setRange(!range)} aria-pressed={range}>{range ? "Hide" : "Show"} 95% intervals</button>
+      <div className="folds">
+        {Object.entries(r.segments).map(([name, groups]) => (
+          <Fold key={name} title={`By ${name}`}><div className="scroll"><table>
+            <thead><tr><th>Group</th><th className="n">Correct flags</th><th className="n">Caught before the miss</th><th className="n">Median days</th></tr></thead>
+            <tbody>{groups.map((g) => (
+              <tr key={g.group}><td>{words(g.group)}</td><td className="n">{pct(g.precision)}<small>{g.correct} of {g.alerts}</small></td><td className="n">{pct(g.recall_before_miss)}<small>{g.caught} of {g.problem_loans}</small></td><td className="n">{g.median_days_before_miss ?? "None caught"}</td></tr>
+            ))}</tbody></table></div></Fold>
+        ))}
+        <Fold title="Missed problem loans" note={r.missed_problem_loans.length}>
+          <div className="scroll"><table><thead><tr><th>Loan</th><th>First missed payment</th><th>Sector</th><th>Likely reason</th></tr></thead>
+            <tbody>{r.missed_problem_loans.map((m) => <tr key={m.loan_id}><td>{m.loan_id}</td><td>{date(m.first_missed_payment)}</td><td>{words(m.sector)}</td><td>{m.likely_reason}</td></tr>)}</tbody></table></div>
+        </Fold>
+      </div>
       {children}
     </Page>
   );
@@ -59,16 +63,16 @@ const FILES = ["loans", "schedule", "payments", "events", "watchlist"] as const;
 
 export function Imports({ user }: { user: User }) {
   const { data, error, reload } = useLoad<{ items: Batch[] }>("/imports");
+  const [open, setOpen] = useState(false);
   const [state, setState] = useState<{ busy?: boolean; bad?: string; good?: string }>({});
   const waiting = data?.items.some((b) => b.scoring?.status === "queued");
   useEffect(() => { if (!waiting) return; const end = Date.now() + 15 * 60000; const t = setInterval(() => { if (Date.now() < end) reload(); }, 4000); return () => clearInterval(t); }, [waiting, reload]);
   const send = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const form = e.currentTarget;
     setState({ busy: true });
     try {
-      const b = await post<Batch>("/imports", new FormData(form));
-      form.reset();
+      const b = await post<Batch>("/imports", new FormData(e.currentTarget));
+      setOpen(false);
       setState({ good: `Batch ${b.id}: ${money(b.rows_total)} rows read, ${money(b.rows_defective)} set aside.` });
     } catch (x) {
       const b = (x as ApiError).body as Partial<Batch> | null;
@@ -77,27 +81,25 @@ export function Imports({ user }: { user: User }) {
     reload();
   };
   return (
-    <Page title="Imports">
-      {user.role === "admin" && (
+    <Page title="Imports" aside={user.role === "admin" && !open && <button className="main" onClick={() => { setOpen(true); setState({}); }}>Import files</button>}>
+      {open && (
         <form onSubmit={send} className="panel">
-          <h2>Import a weekly export</h2>
           <div className="grid">
             {FILES.map((f) => <label key={f}>{f}.csv<input type="file" name={f} accept=".csv,text/csv" required /></label>)}
             <label>Score as of<input type="date" name="as_of" required /></label>
           </div>
-          <button className="main" disabled={state.busy}>{state.busy ? "Checking files" : "Import batch"}</button>
-          {state.bad && <p className="bad" role="alert">{state.bad}</p>}{state.good && <p className="good" role="status">{state.good}</p>}
+          <button className="main" disabled={state.busy}>{state.busy ? "Checking files" : "Import batch"}</button> <button type="button" className="plain" disabled={state.busy} onClick={() => { setOpen(false); setState({}); }}>Cancel</button>
         </form>
       )}
+      {state.bad && <p className="bad said" role="alert">{state.bad}</p>}{state.good && <p className="good said" role="status">{state.good}</p>}
       {!data ? <Waiting error={error} reload={reload} /> : !data.items.length ? <div className="empty"><h2>Nothing imported yet</h2></div> : (
         <div className="scroll"><table>
-          <thead><tr><th>Batch</th><th>Status</th><th className="n">Rows</th><th className="n">Set aside</th><th>Defects</th><th>Scoring</th></tr></thead>
+          <thead><tr><th>Batch</th><th>Status</th><th className="n">Rows</th><th className="n">Set aside</th><th>Scoring</th></tr></thead>
           <tbody>{data.items.map((b) => (
             <tr key={b.id}><td>{b.id}<small>{moment(b.created_at)}</small></td>
               <td><Tag kind={b.is_current ? "good" : b.status === "rejected" ? "flag" : "calm"}>{b.is_current ? "In use" : words(b.status)}</Tag></td>
-              <td className="n">{money(b.rows_total)}</td><td className="n">{money(b.rows_defective)}</td>
-              <td>{Object.entries(b.defects).filter(([, n]) => n).map(([k, n]) => <div key={k}>{words(k.toLowerCase())}: {money(n)}</div>)}
-                {b.rows_defective > 0 && user.role === "admin" && <a href={`/api/imports/${b.id}/defects.csv`} download>Download defect list</a>}</td>
+              <td className="n">{money(b.rows_total)}</td><td className="n">{money(b.rows_defective)}{Object.entries(b.defects).filter(([, n]) => n).map(([k, n]) => <small key={k}>{words(k.toLowerCase())}: {money(n)}</small>)}
+                {b.rows_defective > 0 && user.role === "admin" && <a href={`/api/imports/${b.id}/defects.csv`} download>Defect list</a>}</td>
               <td>{b.scoring && <>{b.scoring.status === "done" ? "Scored" : words(b.scoring.status)} as of {date(b.scoring.as_of)}{b.scoring.error && <p className="bad">{b.scoring.error}</p>}</>}</td></tr>
           ))}</tbody></table></div>
       )}
@@ -107,30 +109,31 @@ export function Imports({ user }: { user: User }) {
 
 export function Users({ user }: { user: User }) {
   const { data, error, reload } = useLoad<{ items: User[] }>("/users");
+  const [open, setOpen] = useState(false);
   const [role, setRole] = useState<Role>("officer");
   const [state, setState] = useState<{ bad?: string; good?: string }>({});
   const send = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const form = e.currentTarget, v = Object.fromEntries(new FormData(form)) as Record<string, string>;
+    const v = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     try {
       await post("/users", { username: v.username, password: v.password, role, districts: (v.districts ?? "").split(/[\s,]+/).filter(Boolean) });
-      form.reset(); setState({ good: `${v.username} can now sign in.` }); reload();
+      setOpen(false); setState({ good: `${v.username} can now sign in.` }); reload();
     } catch (x) { setState({ bad: (x as Error).message }); }
   };
   return (
-    <Page title="Users">
-      {user.role === "admin" && (
-        <form onSubmit={send} className="panel" autoComplete="off"><h2>Add a user</h2>
+    <Page title="Users" aside={user.role === "admin" && !open && <button className="main" onClick={() => { setOpen(true); setState({}); }}>Add user</button>}>
+      {open && (
+        <form onSubmit={send} className="panel" autoComplete="off">
           <div className="grid">
             <label>Username<input name="username" required maxLength={100} /></label>
-            <label>First password, 12 characters or more<input name="password" type="password" required minLength={12} autoComplete="new-password" /></label>
+            <label>First password, 12 or more characters<input name="password" type="password" required minLength={12} autoComplete="new-password" /></label>
             <label>Role<select value={role} onChange={(e) => setRole(e.target.value as Role)}>{Object.entries(ROLES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             {role === "officer" && <label>Districts, separated by commas<input name="districts" placeholder="D01, D02" required /></label>}
           </div>
-          <button className="main">Add user</button>
-          {state.bad && <p className="bad" role="alert">{state.bad}</p>}{state.good && <p className="good" role="status">{state.good}</p>}
+          <button className="main">Add user</button> <button type="button" className="plain" onClick={() => { setOpen(false); setState({}); }}>Cancel</button>
         </form>
       )}
+      {state.bad && <p className="bad said" role="alert">{state.bad}</p>}{state.good && <p className="good said" role="status">{state.good}</p>}
       {!data ? <Waiting error={error} reload={reload} /> : (
         <div className="scroll"><table><thead><tr><th>Username</th><th>Role</th><th>Districts</th></tr></thead>
           <tbody>{data.items.map((u) => <tr key={u.username}><td>{u.username}</td><td>{ROLES[u.role]}</td><td>{u.role === "officer" ? u.districts.join(", ") || "None assigned" : ""}</td></tr>)}</tbody></table></div>
@@ -142,7 +145,7 @@ export function Users({ user }: { user: User }) {
 export function Audit() {
   const { data, error, reload } = useLoad<{ items: AuditItem[] }>("/audit?limit=500");
   return (
-    <Page title="Audit log" aside={<p className="quiet">Latest 500 events</p>}>
+    <Page title="Audit log" sub="Latest 500 events">
       <SealCheck />
       {!data ? <Waiting error={error} reload={reload} /> : (
         <div className="scroll"><table><thead><tr><th>Time</th><th>User</th><th>Event</th><th>Item</th><th>Detail</th></tr></thead>
@@ -164,12 +167,11 @@ function SealCheck() {
     } catch (x) { setState({ bad: (x as Error).message }); }
   };
   return (
-    <form onSubmit={send} className="panel">
-      <h2>Check that nobody altered the log</h2>
-      <div className="grid"><label>Seal you noted last time, if you have one<input name="seal" autoComplete="off" spellCheck={false} maxLength={100} pattern="\s*[0-9]+-[0-9a-f]{16}\s*" title="A seal looks like 1204-9f3a5c0e77b1d2aa" /></label></div>
+    <form onSubmit={send} className="inline">
+      <label>Last seal you noted, if any<input name="seal" autoComplete="off" spellCheck={false} maxLength={100} pattern="\s*[0-9]+-[0-9a-f]{16}\s*" title="A seal looks like 1204-9f3a5c0e77b1d2aa" /></label>
       <button className="main" disabled={state.busy}>{state.busy ? "Checking" : "Check the log"}</button>
       {state.bad && <p className="bad" role="alert">{state.bad}</p>}
-      {state.good && <div role="status"><p className="good">All {money(state.good.events)} events are as they were written.</p><p>Seal: <code>{state.good.seal}</code>. Write it down somewhere outside this server and enter it at the next check. It protects the events up to now, not later ones.</p></div>}
+      {state.good && <div role="status"><p className="good">All {money(state.good.events)} events are as they were written.</p><p>Seal: <code>{state.good.seal}</code>. Write it down outside this server and enter it at the next check. It protects the events up to now.</p></div>}
     </form>
   );
 }

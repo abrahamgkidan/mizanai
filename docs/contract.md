@@ -235,7 +235,7 @@ filters used and the number of loans. No borrower ID is in a file. Before the fi
   exported it and when. The first row of each table holds the column names.
 - **Monthly report, XLSX.** Sheets `Report` (`Measure`, `Done`, `Of`, `Share`, `Waiting`, `Target`, `Status`), `Districts` (`District`, `Flags`,
   `Reviewed`, `Reviewed of`, `Reviewed share`, `Acted on`, `Acted on of`, `Acted on share`), `Lists` (`Records as of`, `Made at`, `Loans`) and `About`.
-- **PDF.** The same tables on A4 pages, with the same words as the page, a page number, and who exported it and when on every page.
+- **PDF.** The page's tables on A4 pages, written out in full, with a page number, and who exported it and when on every page.
 - A PDF of the list holds at most 2,000 loans, all tables together; above that it is refused with 422, and XLSX has them all.
 - Numbers are numbers in XLSX. Text from the lender is always text, never a formula, and in XLSX exactly as it was sent. Ethiopic script is shown as such.
 

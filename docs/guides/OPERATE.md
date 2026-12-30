@@ -2,7 +2,7 @@
 
 ## The weekly routine
 
-1. **Administrator:** open **Imports**, choose the five CSV files and the date they describe, and press *Import batch*.
+1. **Administrator:** open **Imports**, press *Import files*, choose the five CSV files and the date they describe, and press *Import batch*.
 2. Read the result.
    - *In use:* the batch was accepted. Scoring starts by itself and usually ends within a minute.
    - *Rejected:* over 2% of rows are defective. Nothing changed and the last good batch is still in use. Download the
@@ -47,7 +47,7 @@ A notice about scoring goes away once that date has been scored or a newer batch
 
 ## Check the audit log
 
-Every week, and after any incident, an auditor opens **Audit log**, enters the seal noted last time and presses *Check the
+Every week, and after any incident, an auditor opens **System**, then **Audit log**, enters the seal noted last time and presses *Check the
 log*. The check finds events that were changed, added or removed in the database. Write the new seal down **outside this
 server**, with the date. Without an earlier seal, a log put back to an older state cannot be told from a whole one.
 
@@ -77,6 +77,7 @@ Run these in the installation folder.
 
 ## Reading the list
 
+- Select a loan to open it. An empty *Decision* column means nobody has reviewed the loan yet.
 - Rank and score put loans in order. They are not a probability of default.
 - *Too little history* means fewer than three instalments were due. The risk is unknown, not low.
 - A decision cannot be edited. To correct one, record a new decision and choose the entry it corrects.
@@ -89,7 +90,7 @@ says how many flagged loans were left off. Officers see the listed loans in thei
 
 ## Export the list or the monthly report
 
-*PDF* and *Excel* at the top right of **Weekly list** and **Monthly report** save what the page shows, with the filters chosen.
+The *PDF* and *Excel* buttons on **Weekly list** and **Monthly report** save what the page shows, with the filters chosen.
 Officers get only their own districts. Each export is in the audit log. Above 2,000 loans only Excel works.
 
 An exported file is loan data outside MizanAI: nobody can see who opens it. Keep it on the bank's own machines, do not mail it outside,
@@ -99,12 +100,12 @@ and delete it when it is no longer needed.
 
 MizanAI has a draft in Amharic of each reason. **The drafts have not been checked by a fluent speaker**, and officers never see them.
 
-1. Ask a fluent credit professional to go through the page **Amharic**: is it correct, clear and polite, and does it say the same as the English?
+1. Ask a fluent credit professional to go through the page **Amharic** (under **System**): is it correct, clear and polite, and does it say the same as the English?
    It must not name a cause, accuse or predict. Ask also whether the bank has its own word for an instalment; the drafts say የብድር ክፍያ.
 2. Have them approve every wording in writing, corrections included. Keep that paper.
-3. The credit-risk lead enters who approved and when, corrects the wording where asked, and presses *Approve wording* for each one.
+3. The credit-risk lead opens each reason, corrects the wording where asked, enters who approved it and when, and presses *Approve wording*.
 
-From then on *Reasons in* on the weekly list and the loan page offers አማርኛ. Exports follow that choice. A reason without an approved wording
+From then on a language choice on the weekly list and the loan page offers አማርኛ. Exports follow that choice. A reason without an approved wording
 stays in English. *Withdraw* takes a wording away at once. Numbers come from the English sentence, so both languages always show the same.
 If a new version of MizanAI changes the English of a reason, its Amharic must be approved again.
 
@@ -131,7 +132,7 @@ takes about a minute. If it does not happen, **Weekly list** and **Monitoring** 
 
 ## Monthly report
 
-**Monthly report** shows the credit-risk lead and the auditor whether the list is used: how many new flags were reviewed within 7 days,
+**Monthly report**, under **Reports**, shows the credit-risk lead and the auditor whether the list is used: how many new flags were reviewed within 7 days,
 and how many led to contact with the borrower or a restructuring within 14 days.
 
 - A loan that stays on the list for weeks counts once. It counts again only after 90 days off the list.
@@ -148,8 +149,8 @@ scores changed by late records. Keep them by hand.
 
 ## Monitoring
 
-Every scoring run is checked. An alert shows on **Weekly list** for the credit-risk lead and the auditor; **Monitoring** has
-the details. `docker compose run --rm tool monitor` prints the same and exits with 1 on an alert, for the bank's own
+Every scoring run is checked. An alert shows on **Weekly list** for the credit-risk lead and the auditor; **Monitoring**, under
+**Models**, has the details. `docker compose run --rm tool monitor` prints the same and exits with 1 on an alert, for the bank's own
 monitoring tools.
 
 | Alert | What it means and what to do |

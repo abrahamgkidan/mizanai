@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any
 
 import numpy as np
@@ -18,6 +19,7 @@ DECISIONS = ("keep_watching", "contact_borrower", "prepare_restructuring", "not_
 ROW = ("loan_id", "sector", "district", "product", "outstanding", "currency")
 DEFAULT_CAPACITY = 50
 HIDE_DAYS = 30
+RECENT = 12  # instalments drawn beside a loan on the list
 HIDE_RISE = 0.15
 
 # The run chosen last for each scoring date is the one that counts.
@@ -71,7 +73,7 @@ def _flagged(c: sa.Connection, run: Any, user: User | None) -> Any:
             f"{_SHOWN} SELECT * FROM ("  # noqa: S608  # nosec B608
             "SELECT s.loan_id, l.sector, l.district, l.product, s.outstanding, l.currency, s.score, "
             "r.sentence AS main_reason, r.code AS main_code, coalesce(d.decision, 'none') AS decision_status, "
-            "coalesce(a.records, 0) AS records_set_aside, h.hidden_until, "
+            "coalesce(a.records, 0) AS records_set_aside, h.hidden_until, dr.as_of AS decided_on, "
             "row_number() OVER (PARTITION BY h.hidden_until IS NULL "
             "                   ORDER BY s.score DESC, s.outstanding DESC, s.loan_id) AS place "
             "FROM loan_score s JOIN loan l ON l.batch_id = :batch AND l.loan_id = s.loan_id "
@@ -103,6 +105,7 @@ def worklist(
         "items": [],
         "hidden": {"count": 0, "items": []},
         "insufficient_history": {"count": 0, "items": []},
+        "progress": {"reviewed": 0, "of": 0},
     }
     run = latest_run(c)
     if run is None:
@@ -111,15 +114,23 @@ def worklist(
     flagged = _flagged(c, run, user)
     listed = [f for f in flagged if f.hidden_until is None and f.place <= limit]
     weeks = _weeks_flagged(c, [f.loan_id for f in listed])
-    say, inner = Wording(c), ("hidden_until", "place", "main_code")
+    say, inner = Wording(c), ("hidden_until", "place", "main_code", "decided_on")
     items = [{"rank": i, **{k: v for k, v in f._mapping.items() if k not in inner},
               "main_reason_amharic": say.reason(f.main_code, f.main_reason),
-              "weeks_flagged": weeks[f.loan_id]} for i, f in enumerate(listed, 1)]  # fmt: skip
+              "weeks_flagged": weeks[f.loan_id][0],
+              "reviewed": _reviewed(f, weeks[f.loan_id][1])} for i, f in enumerate(listed, 1)]  # fmt: skip
+    # A loan dismissed against this very list was reviewed too, although it has left the list since.
+    done, gone = (
+        sum(x["reviewed"] for x in items),
+        sum(f.hidden_until is not None and f.decided_on == run.as_of for f in flagged),
+    )
     want = {"district": district, "sector": sector, "product": product}
 
     def keep(x: Any) -> bool:
         return all(v is None or x[k] == v for k, v in want.items())
 
+    kept = [x for x in items if keep(x) and decision_status in (None, x["decision_status"])]
+    recent = _recent(c, run, [x["loan_id"] for x in kept])
     hidden = [
         {**{k: f._mapping[k] for k in (*ROW, "score")}, "hidden_until": f.hidden_until.isoformat()}
         for f in flagged if f.hidden_until is not None
@@ -140,17 +151,39 @@ def worklist(
         "total_flagged": len(flagged),
         "capacity": limit,
         "left_off": len(flagged) - len(items) - len(hidden),
-        "items": [x for x in items if keep(x) and decision_status in (None, x["decision_status"])],
+        "items": [{**x, "recent": recent[x["loan_id"]]} for x in kept],
         "hidden": {"count": len(dismissed), "items": dismissed},
         "insufficient_history": {"count": len(unknown), "items": unknown},
+        "progress": {"reviewed": done + gone, "of": len(items) + gone},
     }
 
 
-def _weeks_flagged(c: sa.Connection, loans: list[str]) -> dict[str, int]:
-    """Consecutive scoring dates, counting back from the latest, on which each loan was flagged."""
+def _recent(c: sa.Connection, run: Any, loans: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """The last instalments of each loan to fall due, oldest first, with the same days late as on the loan's page."""
     if not loans:
         return {}
-    order = [r.id for r in c.execute(sa.text(f"SELECT id FROM ({_CURRENT}) x ORDER BY as_of DESC"))]  # noqa: S608  # nosec B608
+    book, day = Portfolio(db.load_tables(c, run.batch_id, loans)), to_day(run.as_of)
+    paid = book.position(day).paid
+    late = np.maximum(0, np.where(paid < NEVER, paid, day) - book.due)
+    first = np.searchsorted(book.loan, np.arange(book.n + 1))
+    out = {}
+    for i, loan in enumerate(book.ids):
+        last = first[i] + np.flatnonzero(book.due[first[i] : first[i + 1]] <= day)[-RECENT:]
+        out[loan] = [{"days_late": int(late[j]), "paid": bool(paid[j] < NEVER)} for j in last]
+    return out
+
+
+def _reviewed(f: Any, since: dt.date) -> bool:
+    """Whether the newest decision answers the flag as it stands. A listed loan that was dismissed has come back."""
+    return f.decided_on is not None and f.decided_on >= since and f.decision_status != "not_a_concern"
+
+
+def _weeks_flagged(c: sa.Connection, loans: list[str]) -> dict[str, tuple[int, dt.date]]:
+    """Consecutive scoring dates, counting back from the latest, on which each loan was flagged, and the first."""
+    if not loans:
+        return {}
+    lists = c.execute(sa.text(f"SELECT id, as_of FROM ({_CURRENT}) x ORDER BY as_of DESC")).all()  # noqa: S608  # nosec B608
+    order = [r.id for r in lists]
     seen: dict[str, set[int]] = {}
     q = sa.text("SELECT loan_id, run_id FROM loan_score WHERE flagged AND loan_id = ANY(:l) AND run_id = ANY(:r)")
     for loan, run in c.execute(q, {"l": loans, "r": order}):
@@ -158,7 +191,7 @@ def _weeks_flagged(c: sa.Connection, loans: list[str]) -> dict[str, int]:
     out = {}
     for loan in loans:
         gap = next((i for i, run in enumerate(order) if run not in seen[loan]), len(order))
-        out[loan] = gap
+        out[loan] = gap, lists[gap - 1].as_of
     return out
 
 
@@ -176,7 +209,7 @@ def find_loan(c: sa.Connection, user: User, loan_id: str) -> tuple[Any, Any]:
 
 def loan_page(c: sa.Connection, user: User, loan_id: str) -> dict[str, Any]:
     loan, run = find_loan(c, user, loan_id)
-    book = Portfolio(db.load_tables(c, run.batch_id, loan_id))
+    book = Portfolio(db.load_tables(c, run.batch_id, [loan_id]))
     day = to_day(run.as_of)
     facts = book.facts(day).iloc[0]
     key = {"r": run.id, "l": loan_id}

@@ -7,7 +7,7 @@ import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from mizan import db, jobs, security
+from mizan import db, jobs, review, security
 from mizan.api import MAX_IMPORT, create_app
 from mizan.asof import Portfolio
 from mizan.dates import to_day
@@ -243,3 +243,27 @@ def test_a_decision_on_replaced_scores_is_refused(site, scored):
     assert send(week[-1]).status_code == 201
     decisions = site["call"]("risk_lead", "GET", f"/loans/{loan}").json()["decisions"]
     assert len(decisions) == len(page["decisions"]) + 1
+
+
+def test_the_small_chart_on_the_list_matches_the_loan_page(site, scored):
+    def drawn(loan):
+        page = site["call"]("risk_lead", "GET", f"/loans/{loan}").json()
+        due = [t for t in page["timeline"] if t["due_date"] <= page["as_of"]][-12:]
+        return [{"days_late": t["days_late"], "paid": t["state"] == "paid"} for t in due]
+
+    items = site["call"]("risk_lead", "GET", "/worklist").json()["items"]
+    assert items
+    for x in items:
+        assert x["recent"] == drawn(x["loan_id"])
+    # The list is short here, so the same figures are checked for more loans than it holds.
+    with db.engine(site["url"]).connect() as c:
+        run = review.latest_run(c)
+        loans = list(
+            c.scalars(
+                sa.text("SELECT loan_id FROM loan WHERE batch_id = :b ORDER BY loan_id LIMIT 40"), {"b": run.batch_id}
+            )
+        )
+        recent = review._recent(c, run, loans)
+    assert all(recent[x] == drawn(x) for x in loans)
+    marks = [m for x in recent.values() for m in x]
+    assert any(m["paid"] for m in marks) and any(not m["paid"] for m in marks) and any(m["days_late"] for m in marks)

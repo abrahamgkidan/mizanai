@@ -2,7 +2,7 @@
 @font-face { font-family: "Mizan Ethiopic"; src: url("../../src/mizan/fonts/NotoSansEthiopic-Bold.ttf"); font-weight: 600 700; unicode-range: U+1200-139F, U+2D80-2DDF, U+AB00-AB2F; }
 :root {
   color-scheme: light;
-  --ink: #17201e; --soft: #5f6b67; --line: #eaeeec; --edge: #cbd4d1; --wash: #f6f8f7; --surface: #fff;
+  --ink: #17201e; --soft: #5f6b67; --line: #eaeeec; --edge: #cbd4d1; --field: #84908c; --wash: #f6f8f7; --surface: #fff;
   --brand: #17443f; --link: #126054; --focus: #257de0;
   --bad: #a32a22; --bad-wash: #fcf0ee; --good: #1d6b3a; --good-wash: #eaf5ee; --open: #7a4b00; --open-wash: #fdf4e3;
   --series-1: #257de0; --series-2: #f47230;
@@ -55,7 +55,7 @@ td { vertical-align: top; }
 
 label { display: grid; gap: 6px; font-size: 13px; color: var(--soft); }
 input, select, textarea, button, .button { font: inherit; font-size: 15px; color: var(--ink); }
-input:not([type=radio]), select, textarea { width: 100%; padding: 8px 11px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); }
+input:not([type=radio]), select, textarea { width: 100%; padding: 8px 11px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); }
 button, .button { padding: 8px 14px; border: 1px solid var(--edge); border-radius: 8px; background: var(--surface); cursor: pointer; white-space: nowrap; text-decoration: none; }
 button:hover, .button:hover { background: var(--wash); }
 button.main { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; justify-self: start; }
@@ -65,7 +65,7 @@ button.plain { border-color: transparent; background: none; color: var(--link); 
 .sub button.plain { padding: 0 0 0 10px; }
 .filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
 .filters select, .page-head select { width: auto; color: var(--soft); font-size: 14px; } .filters select:has(option:not([value=""]):checked), .page-head select { color: var(--ink); }
-.bad { color: var(--bad); margin: 10px 0 0; } .good { color: var(--good); margin: 10px 0 0; } .said { margin: 0 0 20px; }
+.bad { color: var(--bad); margin: 10px 0 0; } .good { color: var(--good); margin: 10px 0 0; } .said { margin: 0 0 20px; } .said:focus { outline: none; }
 .notice { background: var(--bad-wash); padding: 12px 16px; border-radius: 8px; margin: 0 0 24px; } .notice p { margin: 0; }
 .warn { color: var(--open); } .notice.warn { background: var(--open-wash); } .notice.calm { background: var(--wash); }
 .empty { padding: 56px 0; } .empty h2 { font-size: 17px; } .empty p { color: var(--soft); max-width: 60ch; }
@@ -86,7 +86,7 @@ summary:hover { color: var(--link); }
 dt { color: var(--soft); } dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .decide { display: grid; gap: 14px; margin-bottom: 28px; } .decide h2, .decide p { margin: 0; }
 fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
-.choice { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--ink); border: 1px solid var(--edge); border-radius: 8px; padding: 9px 12px; cursor: pointer; }
+.choice { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--ink); border: 1px solid var(--field); border-radius: 8px; padding: 9px 12px; cursor: pointer; }
 .choice:hover { background: var(--wash); } .choice:has(:checked) { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
 .choice input { accent-color: var(--brand); margin: 0; }
 .history { list-style: none; padding: 0; margin: 0 0 28px; display: grid; gap: 14px; } .history strong { font-weight: 600; } .history p { margin: 2px 0; overflow-wrap: anywhere; }
@@ -128,5 +128,5 @@ line.grid { display: inline; stroke: #e7ecea; } .axis { stroke: #a9b6b2; } .cros
   .list, .list tbody { display: block; } .list thead { display: none; }
   .list tr { display: grid; grid-template-columns: 28px 1fr auto; padding: 14px 0; border-bottom: 1px solid var(--line); } .list td { padding: 0; border: 0; }
   .list .rank { width: auto; } .list .money { grid-column: 3; grid-row: 1; } .list .weeks { grid-column: 3; grid-row: 2; text-align: right; color: var(--soft); font-size: 13px; padding-left: 14px; } .unit { display: inline; }
-  .list .why { grid-column: 2; grid-row: 2; padding-top: 6px; } .list .weeks { padding-top: 7px; } .list .decision { grid-column: 2; color: var(--soft); font-size: 13px; padding-top: 4px; min-width: 0; }
+  .list .why { grid-column: 2; grid-row: 2; padding-top: 6px; } .list .weeks { padding-top: 7px; max-width: 96px; } .list .decision { grid-column: 2; color: var(--soft); font-size: 13px; padding-top: 4px; min-width: 0; }
 }

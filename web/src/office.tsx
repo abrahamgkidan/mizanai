@@ -3,7 +3,7 @@ import {
   ApiError, ROLES, date, get, moment, money, post, words,
   type AuditCheck, type AuditItem, type Batch, type Report, type Role, type Side, type User,
 } from "./api";
-import { Fold, Page, Tag, Waiting, useLoad } from "./ui";
+import { Fold, Page, Said, Tag, Waiting, useLoad } from "./ui";
 
 export const pct = (v: number | null | undefined) => (v == null ? "No cases" : `${Math.round(+(v * 100).toFixed(6))}%`);
 
@@ -40,7 +40,7 @@ export function ReportPage({ title, report: r, children }: { title: ReactNode; r
           <tr><td>Problem loans missed</td>{plain((s) => s.missed_problem_loans)}</tr>
         </tbody>
       </table></div>
-      <button className="plain" onClick={() => setRange(!range)} aria-pressed={range}>{range ? "Hide" : "Show"} 95% intervals</button>
+      <button className="plain" onClick={() => setRange(!range)}>{range ? "Hide" : "Show"} 95% intervals</button>
       <div className="folds">
         {Object.entries(r.segments).map(([name, groups]) => (
           <Fold key={name} title={`By ${name}`}><div className="scroll"><table>
@@ -85,13 +85,13 @@ export function Imports({ user }: { user: User }) {
       {open && (
         <form onSubmit={send} className="panel">
           <div className="grid">
-            {FILES.map((f) => <label key={f}>{f}.csv<input type="file" name={f} accept=".csv,text/csv" required /></label>)}
+            {FILES.map((f) => <label key={f}>{f}.csv<input type="file" name={f} accept=".csv,text/csv" required autoFocus={f === "loans"} /></label>)}
             <label>Score as of<input type="date" name="as_of" required /></label>
           </div>
           <button className="main" disabled={state.busy}>{state.busy ? "Checking files" : "Import batch"}</button> <button type="button" className="plain" disabled={state.busy} onClick={() => { setOpen(false); setState({}); }}>Cancel</button>
         </form>
       )}
-      {state.bad && <p className="bad said" role="alert">{state.bad}</p>}{state.good && <p className="good said" role="status">{state.good}</p>}
+      <Said {...state} />
       {!data ? <Waiting error={error} reload={reload} /> : !data.items.length ? <div className="empty"><h2>Nothing imported yet</h2></div> : (
         <div className="scroll"><table>
           <thead><tr><th>Batch</th><th>Status</th><th className="n">Rows</th><th className="n">Set aside</th><th>Scoring</th></tr></thead>
@@ -125,7 +125,7 @@ export function Users({ user }: { user: User }) {
       {open && (
         <form onSubmit={send} className="panel" autoComplete="off">
           <div className="grid">
-            <label>Username<input name="username" required maxLength={100} /></label>
+            <label>Username<input name="username" required maxLength={100} autoFocus /></label>
             <label>First password, 12 or more characters<input name="password" type="password" required minLength={12} autoComplete="new-password" /></label>
             <label>Role<select value={role} onChange={(e) => setRole(e.target.value as Role)}>{Object.entries(ROLES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             {role === "officer" && <label>Districts, separated by commas<input name="districts" placeholder="D01, D02" required /></label>}
@@ -133,7 +133,7 @@ export function Users({ user }: { user: User }) {
           <button className="main">Add user</button> <button type="button" className="plain" onClick={() => { setOpen(false); setState({}); }}>Cancel</button>
         </form>
       )}
-      {state.bad && <p className="bad said" role="alert">{state.bad}</p>}{state.good && <p className="good said" role="status">{state.good}</p>}
+      <Said {...state} />
       {!data ? <Waiting error={error} reload={reload} /> : (
         <div className="scroll"><table><thead><tr><th>Username</th><th>Role</th><th>Districts</th></tr></thead>
           <tbody>{data.items.map((u) => <tr key={u.username}><td>{u.username}</td><td>{ROLES[u.role]}</td><td>{u.role === "officer" ? u.districts.join(", ") || "None assigned" : ""}</td></tr>)}</tbody></table></div>

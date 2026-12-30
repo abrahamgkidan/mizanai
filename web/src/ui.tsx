@@ -51,6 +51,12 @@ export function Page({ title, sub, aside, children }: { title: ReactNode; sub?: 
   const tabs = useContext(Tabs);
   return <main><header className="page-head"><div>{tabs}<h1 className={tabs ? "sr" : undefined}>{title}</h1>{sub && <div className="sub">{sub}</div>}</div>{aside}</header>{children}</main>;
 }
+const focus = (e: HTMLElement | null) => { e?.focus(); };
+/** What came of a form. Success takes the focus, because the form it came from is gone. */
+export function Said({ bad, good }: { bad?: string; good?: string }) {
+  if (bad) return <p className="bad said" role="alert">{bad}</p>;
+  return good ? <p className="good said" role="status" tabIndex={-1} ref={focus} key={good}>{good}</p> : null;
+}
 /** Detail that is one click away. */
 export function Fold({ title, note, open, children }: { title: ReactNode; note?: ReactNode; open?: boolean; children: ReactNode }) {
   return <details open={open}><summary>{title}{note !== undefined && <span className="quiet"> {note}</span>}</summary><div className="fold">{children}</div></details>;

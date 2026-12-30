@@ -5,7 +5,7 @@ import {
 } from "./api";
 import { Lateness, ScoreHistory } from "./charts";
 import { AlertLine } from "./models";
-import { Export, Fold, Language, Link, Page, Tag, Waiting, go, useAmharic, useLoad } from "./ui";
+import { Export, Fold, Language, Link, Page, Said, Tag, Waiting, go, useAmharic, useLoad } from "./ui";
 
 // Filters outlive a visit to a loan page, so an officer returns to the same list.
 let remembered: Record<string, string> = {};
@@ -42,7 +42,7 @@ export function List({ user }: { user: User }) {
   const monies = new Set(w.items.map((x) => x.currency));
   return (
     <Page title="Weekly list"
-      sub={<><span>{date(w.as_of)}</span><span>{shown}{of} {(listed ?? shown) === 1 ? "loan" : "loans"}</span><Capacity w={w} user={user} saved={() => { everything.reload(); if (q) reload(); }} /></>}
+      sub={<><span>Records as of {date(w.as_of)}</span><span>{shown}{of} {(listed ?? shown) === 1 ? "loan" : "loans"}</span><Capacity w={w} user={user} saved={() => { everything.reload(); if (q) reload(); }} /></>}
       aside={<Export path="/worklist" query={[q, am && "reasons=am"].filter(Boolean).join("&")} loans={w.items.length + w.hidden.items.length + w.insufficient_history.items.length} />}>
       {user.role !== "officer" && <AlertLine />}
       <div className="filters">
@@ -66,7 +66,7 @@ export function List({ user }: { user: User }) {
               <td className="who-what"><Link to={`/loans/${encodeURIComponent(x.loan_id)}`} className="loan">{x.loan_id}</Link><small>{words(x.sector)}, {x.district}</small></td>
               <td className="why">{am && x.main_reason_amharic ? <span lang="am">{x.main_reason_amharic}</span> : x.main_reason}{x.records_set_aside > 0 && <small className="warn">Check first: {x.records_set_aside} defective records left out</small>}</td>
               <td className="n money">{money(x.outstanding)}<span className={monies.size > 1 ? undefined : "unit"}> {x.currency}</span></td>
-              <td className="n weeks">{x.weeks_flagged}<span className="unit"> {x.weeks_flagged === 1 ? "week" : "weeks"}</span></td>
+              <td className="n weeks">{x.weeks_flagged}<span className="unit"> {x.weeks_flagged === 1 ? "week" : "weeks"} flagged</span></td>
               <td className="decision">{x.decision_status === "none" ? <span className="sr">Not reviewed</span> : DECISIONS[x.decision_status]}</td>
             </tr>
           ))}</tbody>
@@ -119,7 +119,7 @@ function Capacity({ w, user, saved }: { w: Worklist; user: User; saved: () => vo
   );
   const where = user.role === "officer" ? " in your districts" : "";
   return (
-    <span>{w.left_off > 0 ? <strong>{w.left_off} more flagged{where}, left off (limit {w.capacity})</strong> : `0 left off (limit ${w.capacity})`}
+    <span>{w.left_off > 0 ? <strong>{w.left_off} more flagged{where}, left off (bank-wide limit {w.capacity})</strong> : `0 left off (bank-wide limit ${w.capacity})`}
       {user.role === "risk_lead" && <button className="plain" onClick={() => setOpen(true)}>Change limit</button>}</span>
   );
 }
@@ -225,7 +225,7 @@ function DecisionForm({ id, run, past, saved }: { id: string; run: number; past:
         <button className="main" disabled={state.busy}>{state.busy ? "Saving" : "Save decision"}</button>
       </>}
       {state.error && <p className="bad" role="alert">{state.error}</p>}
-      {state.done && <p className="good" role="status">Decision saved.</p>}
+      {state.done && <Said good="Decision saved." />}
     </form>
   );
 }

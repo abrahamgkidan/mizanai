@@ -1,7 +1,6 @@
 import { StrictMode, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ROLES, forget, get, post, whenSignedOut, type Role, type User } from "./api";
-import icon from "./icon.svg";
 import { Amharic } from "./amharic";
 import { MonthlyReport } from "./monthly";
 import { ModelReport, Models, Monitor } from "./models";
@@ -50,7 +49,7 @@ function App() {
   return (
     <>
       <header className="bar">
-        <Link to="/" className="brand"><img src={icon} alt="" width={22} height={22} />MizanAI</Link>
+        <Link to="/" className="brand">MizanAI</Link>
         {top.length > 1 && <nav className="links" aria-label="Main">{top.map((m) => <Link key={m.path} to={m.path} current={flat ? m === at : m.group === at?.group}>{flat ? m.label : m.group}</Link>)}</nav>}
         <Link to="/account" className="who" current={path === "/account"}>{user.username}</Link>
       </header>
@@ -77,9 +76,8 @@ function SignIn({ done }: { done: (u: User) => void }) {
   return (
     <main className="signin">
       <Titled name="Sign in" />
-      <Drift />
       <form onSubmit={send}>
-        <h1>MizanAI</h1><p className="quiet">Early warning of repayment trouble</p>
+        <h1>MizanAI</h1>
         <label>Username<input name="username" autoComplete="username" required autoFocus /></label>
         <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
         <button className="main" disabled={busy}>{busy ? "Signing in" : "Sign in"}</button>
@@ -87,12 +85,6 @@ function SignIn({ done }: { done: (u: User) => void }) {
       </form>
     </main>
   );
-}
-
-/** Payments that arrive a little later each time: what MizanAI looks for. */
-function Drift() {
-  const late = [4, 2, 6, 3, 5, 4, 8, 6, 11, 9, 16, 21, 30, 42, 58, 78];
-  return <svg className="drift" viewBox="0 0 320 200" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">{late.map((h, i) => <rect key={i} x={i * 20 + 3} y={200 - h * 1.75} width={14} height={h * 1.75 + 4} rx={3} className={i > 12 ? "now" : ""} />)}</svg>;
 }
 
 function Account({ user, out }: { user: User; out: () => void }) {

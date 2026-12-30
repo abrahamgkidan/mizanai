@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { ApiError, get } from "./api";
 
 export function go(path: string) {
@@ -45,11 +45,18 @@ export function Waiting({ error, reload }: { error?: ApiError; reload?: () => vo
     </div>
   );
 }
-export function Page({ title, aside, children }: { title: ReactNode; aside?: ReactNode; children: ReactNode }) {
-  return <main><header className="page-head"><h1>{title}</h1>{aside}</header>{children}</main>;
+/** The pages next to this one. They stand in for its heading, which stays for screen readers. */
+export const Tabs = createContext<ReactNode>(null);
+export function Page({ title, sub, aside, children }: { title: ReactNode; sub?: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  const tabs = useContext(Tabs);
+  return <main><header className="page-head"><div>{tabs}<h1 className={tabs ? "sr" : undefined}>{title}</h1>{sub && <div className="sub">{sub}</div>}</div>{aside}</header>{children}</main>;
+}
+/** Detail that is one click away. */
+export function Fold({ title, note, open, children }: { title: ReactNode; note?: ReactNode; open?: boolean; children: ReactNode }) {
+  return <details open={open}><summary>{title}{note !== undefined && <span className="quiet"> {note}</span>}</summary><div className="fold">{children}</div></details>;
 }
 export function Export({ path, query = "", loans = 0 }: { path: string; query?: string; loans?: number }) {
-  return <p className="export">Export{(loans > 2000 ? ["xlsx"] : ["pdf", "xlsx"]).map((f) => <a key={f} href={`/api${path}/export?format=${f}${query && `&${query}`}`} download>{f === "pdf" ? "PDF" : "Excel"}</a>)}</p>;
+  return <div className="export">{(loans > 2000 ? ["xlsx"] : ["pdf", "xlsx"]).map((f) => <a key={f} className="button" href={`/api${path}/export?format=${f}${query && `&${query}`}`} download><span className="sr">Export as </span>{f === "pdf" ? "PDF" : "Excel"}</a>)}</div>;
 }
 const KEY = "mizan-reasons";
 /** Whether the reader wants the reasons in Amharic. Kept in this browser. */
@@ -58,6 +65,6 @@ export function useAmharic(): [boolean, (on: boolean) => void] {
   return [on, (v) => { localStorage.setItem(KEY, v ? "am" : "en"); set(v); }];
 }
 export function Language({ am, set }: { am: boolean; set: (on: boolean) => void }) {
-  return <label>Reasons in<select value={am ? "am" : "en"} onChange={(e) => set(e.target.value === "am")}><option value="en">English</option><option value="am" lang="am">አማርኛ</option></select></label>;
+  return <label><span className="sr">Reasons in</span><select value={am ? "am" : "en"} onChange={(e) => set(e.target.value === "am")}><option value="en">English</option><option value="am" lang="am">አማርኛ</option></select></label>;
 }
 export const Tag = ({ kind, children }: { kind: string; children: ReactNode }) => <span className={`tag ${kind}`}>{children}</span>;

@@ -40,10 +40,10 @@ export function Lateness({ timeline }: { timeline: Instalment[] }) {
     <figure>
       <figcaption>
         <strong>Days late, by instalment</strong>
-        <span className="legend"><i className="k-paid" />Paid in full<i className="k-open" />Not yet paid in full</span>
+        {rows.some((r) => r.state !== "paid") && <span className="legend"><i className="k-paid" />Paid in full<i className="k-open" />Not yet paid in full</span>}
       </figcaption>
       <div className="plot">
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Days late for each recent instalment. The table below lists every value." {...keys}>
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Days late for each recent instalment. Payments, below, lists every value." {...keys}>
           {[0, top / 2, top].map((v) => (
             <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={v ? "grid" : "axis"} /><text x={L - 8} y={y(v) + 4} textAnchor="end">{v}</text></g>
           ))}

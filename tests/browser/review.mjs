@@ -31,10 +31,10 @@ try {
 
   const sector = await page.getByLabel("Sector").locator("option").nth(1).getAttribute("value");
   await page.getByLabel("Sector").selectOption(sector);
-  await page.getByText(new RegExp(`of ${total} loans on the list`)).waitFor();
+  await page.getByText(new RegExp(`of ${total} loans?$`)).waitFor();
   assert.ok((await rows.count()) <= total);
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await page.getByText(new RegExp(`^${total} loans on the list`)).waitFor();
+  await page.getByText(new RegExp(`^${total} loans?$`)).waitFor();
 
   const loan = await rows.first().getByRole("link").innerText();
   const main = await rows.first().locator(".why").innerText();
@@ -59,7 +59,7 @@ try {
   await page.getByRole("button", { name: "Save decision" }).click();
   await page.getByText("Hidden from the weekly list").waitFor();
   await page.getByRole("link", { name: "Weekly list" }).first().click();
-  await page.getByText(/hidden as not a concern/).click();
+  await page.getByText("Hidden as not a concern").click();
   assert.equal(await open.count(), 0, "a dismissed loan leaves the list");
   await shot("hidden");
   await page.getByRole("link", { name: loan, exact: true }).click();

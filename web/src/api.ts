@@ -117,7 +117,7 @@ export const DECISIONS: Record<Decision, string> = {
 export const ROLES: Record<Role, string> = {
   officer: "Credit officer", risk_lead: "Credit-risk lead", auditor: "Auditor", admin: "Administrator",
 };
-export const words = (code: string) => { const s = code.replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
+export const words = (code: string) => { if (code === "sme") return "SME"; const s = code.replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
 export const money = (n: number) => n.toLocaleString("en-GB", { maximumFractionDigits: 0 });
 export const date = (iso: string) =>
   new Date(iso.length === 10 ? `${iso}T00:00:00` : iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
